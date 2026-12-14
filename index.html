@@ -58,6 +58,13 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
 .voice-bar{width:7px;height:14px;background:var(--cyan);border-radius:99px;box-shadow:0 0 14px var(--cyan);transition:height .08s}
 .mic-on{animation:micHalo 1.5s infinite;background:linear-gradient(to top right,#059669,#14b8a6)!important}
 @keyframes micHalo{0%{box-shadow:0 0 0 0 rgba(16,185,129,.7)}70%{box-shadow:0 0 0 22px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
+.feature-card{background:#18181b;border:1px solid #27272a;border-radius:12px;padding:10px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.feature-card.ready{border-color:#155e75}
+.feature-card.requires{border-color:#713f12}
+.feature-toggle{width:38px;height:22px;border:0;border-radius:999px;background:#3f3f46;padding:2px;flex:none;cursor:pointer;transition:.2s}
+.feature-toggle::after{content:'';display:block;width:18px;height:18px;border-radius:50%;background:#a1a1aa;transition:.2s}
+.feature-toggle.on{background:#0891b2}
+.feature-toggle.on::after{transform:translateX(16px);background:#ecfeff}
 /* الموبايل بالعرض: الوش يصغر حسب الارتفاع عشان الزراير تفضل باينة */
 @media (orientation:landscape) and (max-height:520px){
   .face-container{gap:clamp(6px,3vh,18px)}
@@ -205,6 +212,18 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
         <div id="creatorReferenceStatus" class="text-[11px] text-cyan-300"></div>
       </section>
 
+      <section class="space-y-3 border-t border-zinc-800 pt-4">
+        <div>
+          <label class="block font-semibold text-cyan-400">8. صندوق المعلومات التي يفتكرها جولو</label>
+          <p class="text-[11px] text-zinc-400 mt-1">اكتب معلومة وسؤلاً يساعده على إيجادها، وسيجيب عنها جولو من هذا الصندوق دون مفتاح ذكاء اصطناعي.</p>
+        </div>
+        <input id="memoryTitleInput" type="text" placeholder="عنوان المعلومة، مثل: اسم الصانع" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm">
+        <textarea id="memoryTextInput" rows="3" placeholder="اكتب المعلومة التي تريد جولو أن يحفظها..." class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm resize-none"></textarea>
+        <input id="memoryKeywordsInput" type="text" placeholder="كلمات البحث: صانع، صنعني، اسمه" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm">
+        <button onclick="saveMemoryEntry()" class="w-full py-2.5 rounded-xl bg-cyan-700 text-white text-sm font-bold">حفظ المعلومة</button>
+        <div id="memoryList" class="space-y-2"></div>
+      </section>
+
       <section class="space-y-2 border-t border-zinc-800 pt-4">
         <div class="flex items-center justify-between">
           <label class="font-semibold text-cyan-400">5. سجل الأوامر</label>
@@ -235,11 +254,16 @@ const AFTER_SPEAK_MS = 1500;  // بعد ما جولو يخلص كلام، يست
 const MAX_LOG_LINES = 40;
 const AWAKE_MS = 8000; // بعد ما تنادي جولو، يسمع أوامرك التالية 8 ثواني بدون نداء
 const SLEEP_AFTER_MS = 5 * 60 * 1000;
-const DEEP_SLEEP_MS = 60 * 1000;
+const DEEP_SLEEP_MS = 10 * 1000;
 
 // ذاكرة الصور: اللي جولو شافه بتتحفظ على الموبايل
 function loadVisionMemory() {
   try { return JSON.parse(localStorage.getItem('golo_vision_memory') || '[]'); }
+  catch (e) { return []; }
+}
+
+function loadSavedMemories() {
+  try { return JSON.parse(localStorage.getItem('golo_saved_memories') || '[]'); }
   catch (e) { return []; }
 }
 
@@ -262,6 +286,7 @@ const state = {
   speakInterval: null,
   cameraStream: null,
   visionMemory: loadVisionMemory(),   // اللي جولو شافه بالكاميرا
+  savedMemories: loadSavedMemories(),
   emotionalExpression: 'idle',
   lastInteraction: Date.now(),
   sleepyMode: false,
@@ -279,6 +304,7 @@ const state = {
   referenceCheckRunning: false,
   alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true'
 };
+
 
 const i18n = {
   ar: {
@@ -325,6 +351,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   updateCreatorReferenceStatus();
   updateAlwaysLiveCameraButton();
+  renderSavedMemories();
 });
 
 // ================= تثبيت جولو كتطبيق على الموبايل =================
@@ -626,6 +653,102 @@ window.addEventListener('change', event => {
   }
 });
 
+function saveSavedMemories() {
+  try {
+    localStorage.setItem('golo_saved_memories', JSON.stringify(state.savedMemories));
+    return true;
+  } catch (e) {
+    showToast('تعذر حفظ المعلومة على الهاتف');
+    return false;
+  }
+}
+
+function saveMemoryEntry() {
+  const title = $('memoryTitleInput').value.trim();
+  const text = $('memoryTextInput').value.trim();
+  const keywords = $('memoryKeywordsInput').value.trim();
+  if (!title || !text) {
+    showToast('اكتب عنوان المعلومة ونصها');
+    return;
+  }
+  state.savedMemories.unshift({
+    id: Date.now(),
+    title,
+    text,
+    keywords
+  });
+  if (!saveSavedMemories()) {
+    state.savedMemories.shift();
+    return;
+  }
+  $('memoryTitleInput').value = '';
+  $('memoryTextInput').value = '';
+  $('memoryKeywordsInput').value = '';
+  renderSavedMemories();
+  appendLog('MEMORY SAVED: ' + title);
+  showToast('تم حفظ المعلومة في صندوق جولو');
+}
+
+function deleteMemoryEntry(id) {
+  state.savedMemories = state.savedMemories.filter(entry => entry.id !== id);
+  saveSavedMemories();
+  renderSavedMemories();
+  showToast('تم حذف المعلومة');
+}
+
+function renderSavedMemories() {
+  const box = $('memoryList');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!state.savedMemories.length) {
+    const empty = document.createElement('div');
+    empty.className = 'text-[11px] text-zinc-500 text-center py-2';
+    empty.textContent = 'الصندوق فارغ';
+    box.appendChild(empty);
+    return;
+  }
+  state.savedMemories.forEach(entry => {
+    const card = document.createElement('div');
+    card.className = 'feature-card';
+    const content = document.createElement('div');
+    content.className = 'min-w-0 flex-1';
+    const title = document.createElement('div');
+    title.className = 'text-xs text-cyan-200 font-semibold';
+    title.textContent = entry.title;
+    const details = document.createElement('div');
+    details.className = 'text-[11px] text-zinc-400 mt-1 leading-relaxed';
+    details.textContent = entry.text;
+    const remove = document.createElement('button');
+    remove.className = 'px-2 py-1 rounded-lg bg-zinc-800 text-[10px] text-rose-300';
+    remove.textContent = 'حذف';
+    remove.onclick = () => deleteMemoryEntry(entry.id);
+    content.append(title, details);
+    card.append(content, remove);
+    box.appendChild(card);
+  });
+}
+
+function findSavedMemory(question) {
+  const query = norm(question);
+  if (!query) return null;
+  const queryWords = query.split(/\s+/).filter(word => word.length > 1);
+  let best = null;
+  let bestScore = 0;
+  state.savedMemories.forEach(entry => {
+    const searchable = norm([entry.title, entry.keywords || '', entry.text].join(' '));
+    let score = 0;
+    queryWords.forEach(word => {
+      if (searchable.includes(word)) score += 2;
+    });
+    if (searchable.includes(query) && query.length > 3) score += 8;
+    if (score > bestScore) {
+      best = entry;
+      bestScore = score;
+    }
+  });
+  return bestScore > 0 ? best : null;
+}
+
 function cameraFrameStats(canvas) {
   const ctx = canvas.getContext('2d');
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -875,6 +998,7 @@ async function detectVoiceDirection() {
   }
 }
 
+
 function randomInsultReply() {
   if (state.lang !== 'ar') {
     const replies = [
@@ -960,6 +1084,19 @@ async function processUserInput(rawText, fromVoice) {
   // تجاهل أي كلام بدون نداء (بصمت حتى لا يزعجك)
   if (fromVoice && state.requireWakeWord && !calledNow && !awake && !specialStateCommand) return;
 
+  if (isApology(commandText)) {
+    state.angerLocked = false;
+    state.emotionalExpression = 'happy';
+    showExpr('happy');
+    speakReply(state.lang === 'ar'
+      ? 'متقبل اعتذارك. خلصنا وهنكمل بهدوء.'
+      : 'Apology accepted. We can continue calmly.');
+    return;
+  }
+
+  // بعد الإهانة، جولو يسكت ولا ينفّذ أي أمر لحد اعتذار واضح.
+  if (state.angerLocked) return;
+
   state.keepSubtitle = false;   // سؤال جديد: الرد القديم يتشال
   $('subtitleText').textContent = `"${rawText}"`;
 
@@ -971,16 +1108,6 @@ async function processUserInput(rawText, fromVoice) {
     speakReply(personName
       ? `أهلاً يا ${personName}! تشرفت بمعرفتك. أنا جولو، صنعني وبرمجني جوفان ماركو.`
       : 'أهلاً بك! أنا جولو، وتشرفت بمعرفتك.');
-    return;
-  }
-
-  if (isApology(commandText)) {
-    state.angerLocked = false;
-    state.emotionalExpression = 'happy';
-    showExpr('happy');
-    speakReply(state.lang === 'ar'
-      ? 'متقبل اعتذارك. خلصنا وهنكمل بهدوء.'
-      : 'Apology accepted. We can continue calmly.');
     return;
   }
 
@@ -1002,6 +1129,13 @@ async function processUserInput(rawText, fromVoice) {
     return;
   }
 
+  const savedMemory = findSavedMemory(commandText);
+  if (savedMemory && /(تذكر|افتكر|اعرف|ذاكرت|معلومات|مين|ايه|إيه|ما هو|what|remember|who|name)/.test(commandText)) {
+    showExpr('happy');
+    speakReply(savedMemory.text);
+    return;
+  }
+
   const detectedEmotion = detectEmotion(commandText);
   if (!state.angerLocked && detectedEmotion !== 'idle') showExpr(detectedEmotion);
 
@@ -1017,7 +1151,6 @@ async function processUserInput(rawText, fromVoice) {
   if (isInsult(commandText)) {
     state.angerLocked = true;
     showExpr('angry');
-    speakReply(randomInsultReply());
     return;
   }
 
