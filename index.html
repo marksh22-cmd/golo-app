@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Golo">
+<title>Golo - الروبوت الذكي جولو</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--cyan:#00f0ff;--cyan-core:#b8fbff;--blue:#0066ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+input{user-select:text;-webkit-user-select:text}
+body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidden;margin:0;width:100vw;height:100dvh;display:flex;flex-direction:column;justify-content:space-between}
+.face-stage{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%}
+.face-container{display:flex;flex-direction:column;align-items:center;gap:clamp(22px,6vh,48px);animation:floatIdle 4s ease-in-out infinite;transition:transform .2s ease-out}
+@keyframes floatIdle{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+.eyes-row{display:flex;align-items:center;justify-content:center;gap:clamp(44px,14vw,130px);direction:ltr}
+.robot-eye{position:relative;width:clamp(76px,21vw,135px);height:clamp(92px,25vw,160px);background:radial-gradient(circle at 35% 35%,var(--cyan-core) 0%,var(--cyan) 55%,var(--blue) 100%);border-radius:50%;box-shadow:0 0 25px rgba(0,240,255,.75),0 0 60px rgba(0,240,255,.4),inset 0 0 18px rgba(255,255,255,.85);transition:all .22s cubic-bezier(.34,1.56,.64,1);cursor:pointer;overflow:hidden}
+.eye-glint{position:absolute;top:18%;right:22%;width:24%;height:24%;background:rgba(255,255,255,.92);border-radius:50%}
+.eye-glint-small{position:absolute;bottom:24%;left:24%;width:11%;height:11%;background:rgba(255,255,255,.7);border-radius:50%}
+.robot-eye.blinking{transform:scaleY(.06) scaleX(1.12)}
+.state-listening .robot-eye{transform:scale(1.1);background:radial-gradient(circle at 35% 35%,#d1fae5 0%,#34d399 55%,#059669 100%);box-shadow:0 0 35px rgba(16,185,129,.85)}
+.state-thinking .robot-eye{background:radial-gradient(circle at 35% 35%,#f3e8ff 0%,#c084fc 55%,#7e22ce 100%);box-shadow:0 0 35px rgba(168,85,247,.85);animation:thinkPulse 1s ease-in-out infinite alternate}
+@keyframes thinkPulse{0%{transform:translateY(-6px) scale(.95)}100%{transform:translateY(-14px) scale(1.04)}}
+.state-happy .robot-eye{height:clamp(55px,14vw,85px);border-radius:50% 50% 18% 18%/85% 85% 15% 15%;background:radial-gradient(circle at 50% 30%,#fef3c7 0%,#38bdf8 60%,#0284c7 100%);transform:scale(1.08)}
+.state-surprised .robot-eye{transform:scale(1.22);box-shadow:0 0 45px #fff,0 0 85px var(--cyan)}
+.state-angry .robot-eye{height:clamp(58px,15vw,90px);border-radius:16% 16% 50% 50%;background:radial-gradient(circle at 40% 40%,#fecaca 0%,#ef4444 60%,#991b1b 100%);box-shadow:0 0 38px rgba(239,68,68,.9)}
+.state-angry #leftEye{transform:rotate(18deg)}
+.state-angry #rightEye{transform:rotate(-18deg)}
+.state-confused #leftEye{transform:scale(.88) translateY(-4px);background:radial-gradient(circle at 35% 35%,#fef3c7 0%,#fbbf24 55%,#d97706 100%)}
+.state-confused #rightEye{transform:scale(1.16) translateY(5px);background:radial-gradient(circle at 35% 35%,#fef3c7 0%,#fbbf24 55%,#d97706 100%)}
+.state-sleepy .robot-eye{height:16px;border-radius:999px;background:linear-gradient(90deg,#4338ca,#818cf8);opacity:.75}
+.state-sleepy .eye-glint,.state-sleepy .eye-glint-small{display:none}
+.mouth-wrapper{height:clamp(50px,12vh,80px);display:flex;align-items:center;justify-content:center}
+.robot-mouth{width:clamp(70px,20vw,120px);height:clamp(22px,5vw,34px);border:4px solid var(--cyan);border-top:none;border-radius:0 0 60px 60px;box-shadow:0 8px 22px rgba(0,240,255,.55);transition:all .2s}
+.state-listening .robot-mouth{width:34px;height:34px;border:4px solid #34d399;border-radius:50%;animation:listenRing 1.2s ease-in-out infinite}
+@keyframes listenRing{0%,100%{transform:scale(.9)}50%{transform:scale(1.25)}}
+.state-thinking .robot-mouth{width:55px;height:8px;border:none;background:#c084fc;border-radius:99px;animation:thinkWave .9s ease-in-out infinite alternate}
+@keyframes thinkWave{0%{transform:translateX(-12px)}100%{transform:translateX(12px)}}
+.state-happy .robot-mouth{width:clamp(85px,24vw,145px);height:clamp(38px,9vw,56px);background:rgba(0,240,255,.22);border-radius:12px 12px 70px 70px}
+.state-angry .robot-mouth{width:82px;height:22px;border:4px solid #ef4444;border-bottom:none;border-radius:60px 60px 0 0}
+.state-confused .robot-mouth{width:68px;height:12px;border:none;border-bottom:4px dashed #fbbf24;border-radius:0;transform:rotate(-8deg)}
+.state-sleepy .robot-mouth{width:24px;height:24px;border:3px solid #818cf8;border-radius:50%;opacity:.7}
+.state-sad .robot-eye{background:radial-gradient(circle at 35% 35%,#dbeafe 0%,#60a5fa 55%,#1d4ed8 100%);box-shadow:0 0 30px rgba(96,165,250,.65)}
+.state-sad .robot-mouth{width:70px;height:26px;border:4px solid #60a5fa;border-top:4px solid #60a5fa;border-bottom:none;border-radius:60px 60px 0 0;transform:translateY(4px)}
+.camera-preview{position:fixed;width:180px;aspect-ratio:4/3;right:12px;bottom:112px;border:2px solid #22d3ee;border-radius:16px;object-fit:cover;z-index:30;box-shadow:0 0 24px #06b6d488;display:none}
+.camera-preview.open{display:block}
+.speaking-bars{display:none;align-items:center;justify-content:center;gap:6px;height:54px}
+.state-speaking .robot-mouth{display:none}
+.state-speaking .speaking-bars{display:flex}
+.voice-bar{width:7px;height:14px;background:var(--cyan);border-radius:99px;box-shadow:0 0 14px var(--cyan);transition:height .08s}
+.mic-on{animation:micHalo 1.5s infinite;background:linear-gradient(to top right,#059669,#14b8a6)!important}
+@keyframes micHalo{0%{box-shadow:0 0 0 0 rgba(16,185,129,.7)}70%{box-shadow:0 0 0 22px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
+/* الموبايل بالعرض: الوش يصغر حسب الارتفاع عشان الزراير تفضل باينة */
+@media (orientation:landscape) and (max-height:520px){
+  .face-container{gap:clamp(6px,3vh,18px)}
+  .eyes-row{gap:clamp(44px,12vw,110px)}
+  .robot-eye{width:clamp(56px,20vh,115px);height:clamp(66px,25vh,135px)}
+  .state-happy .robot-eye{height:clamp(38px,13vh,75px)}
+  .state-angry .robot-eye{height:clamp(40px,14vh,80px)}
+  .mouth-wrapper{height:clamp(30px,10vh,56px)}
+  .robot-mouth{width:clamp(56px,16vh,100px);height:clamp(16px,5vh,28px)}
+  .state-happy .robot-mouth{width:clamp(66px,20vh,120px);height:clamp(26px,8vh,44px)}
+  .speaking-bars{height:36px}
+  .subtitle-box{margin-top:4px;min-height:36px}
+  footer{padding-top:2px!important;padding-bottom:8px!important}
+}
+</style>
+</head>
+<body>
+
+<header class="w-full px-4 pt-3 pb-1 flex items-center justify-between z-20">
+  <button onclick="onStatusTap()" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-xs text-zinc-300">
+    <span id="hwDot" class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+    <span id="hwStatusText">غير متصل بالمتحكم</span>
+  </button>
+  <div class="flex items-center gap-2">
+    <button id="installBtn" onclick="installApp()" class="hidden px-3 py-1.5 rounded-full bg-emerald-600 text-white text-xs font-bold shadow-[0_0_12px_rgba(16,185,129,0.6)]">📲 تثبيت</button>
+    <button id="wakeModeBtn" onclick="toggleWakeWordOnly()" class="px-2.5 py-1.5 rounded-full bg-cyan-950/70 border border-cyan-700/60 text-[11px] font-bold text-cyan-300">نداء: جولو</button>
+    <button id="langBtn" onclick="toggleLanguage()" class="px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-xs font-semibold text-cyan-400">EN / عربي</button>
+    <button onclick="toggleDrawer(true)" aria-label="الإعدادات" class="px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-800 text-zinc-300">⚙</button>
+  </div>
+</header>
+
+<main id="faceStage" class="face-stage state-idle">
+  <div id="faceContainer" class="face-container">
+    <div class="eyes-row">
+      <div id="leftEye" class="robot-eye" onclick="handleEyeTap(event)"><div class="eye-glint"></div><div class="eye-glint-small"></div></div>
+      <div id="rightEye" class="robot-eye" onclick="handleEyeTap(event)"><div class="eye-glint"></div><div class="eye-glint-small"></div></div>
+    </div>
+    <div class="mouth-wrapper" onclick="handleFaceTouch()">
+      <div class="robot-mouth"></div>
+      <div id="speakingBars" class="speaking-bars">
+        <div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div><div class="voice-bar"></div>
+      </div>
+    </div>
+  </div>
+  <div class="subtitle-box w-full max-w-md px-5 mt-6 text-center min-h-[56px] flex flex-col items-center justify-center">
+    <p id="subtitleText" onclick="repeatAnswer()" class="text-sm sm:text-base text-cyan-200/90 font-medium leading-relaxed cursor-pointer"></p>
+    <span id="lastCmdBadge" class="hidden mt-1.5 px-2.5 py-0.5 rounded-md bg-cyan-950/80 border border-cyan-700/50 text-[11px] font-mono text-cyan-300"></span>
+  </div>
+  <video id="liveCameraPreview" class="camera-preview" autoplay playsinline muted></video>
+</main>
+
+<footer class="w-full px-4 pb-5 pt-2 flex flex-col items-center gap-3 z-20">
+  <div class="flex items-center justify-center gap-3 w-full max-w-md">
+    <button onclick="emergencyStop()" class="w-12 h-12 rounded-full bg-rose-950/70 border border-rose-700/60 text-rose-400 text-xl">■</button>
+    <button onclick="captureAndAnalyzeVision()" class="w-12 h-12 rounded-full bg-zinc-900 border border-zinc-800 text-amber-400 text-xl">📷</button>
+    <button id="micBtn" onclick="toggleListening()" class="w-16 h-16 rounded-full bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center text-3xl shadow-[0_0_25px_rgba(0,240,255,0.45)]">🎤</button>
+    <button onclick="toggleQuickText()" class="w-12 h-12 rounded-full bg-zinc-900 border border-zinc-800 text-cyan-400 text-xl">💬</button>
+  </div>
+  <form id="quickTextForm" onsubmit="handleTextSubmit(event)" class="hidden w-full max-w-md flex items-center gap-2">
+    <input id="quickTextInput" type="text" placeholder="مثال: يا جولو تقدم..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-full px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500">
+    <button type="submit" class="px-4 py-2.5 rounded-full bg-cyan-600 text-white text-sm font-bold">إرسال</button>
+  </form>
+</footer>
+
+<!-- الإعدادات -->
+<div id="settingsModal" class="fixed inset-0 bg-black/85 z-50 hidden flex-col justify-end items-center">
+  <div class="bg-zinc-950 border border-zinc-800 w-full max-w-lg rounded-t-3xl max-h-[90dvh] flex flex-col overflow-hidden">
+    <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/50">
+      <h2 class="font-bold text-base">إعدادات جولو</h2>
+      <button onclick="toggleDrawer(false)" class="px-3 py-1 rounded-full bg-zinc-800 text-zinc-300">✕</button>
+    </div>
+    <div class="p-5 overflow-y-auto space-y-6 text-sm">
+
+      <section class="space-y-2">
+        <label class="block font-semibold text-cyan-400">1. الاتصال بالروبوت (بلوتوث)</label>
+        <p class="text-xs text-zinc-400">شغّل البلوتوث في الموبايل، اضغط اتصال، واختار Golo من القائمة.</p>
+        <button onclick="connectBluetooth()" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold text-sm">اتصال بالبلوتوث</button>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">2. مفتاح Groq (للإجابة عن الأسئلة)</label>
+        <p class="text-xs text-zinc-400">يُحفظ على هاتفك فقط. لا تشارك الملف مع أحد وهو فيه مفتاحك.</p>
+        <div class="flex gap-2">
+          <input id="aiKeyInput" type="password" placeholder="gsk_..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-xs" dir="ltr">
+          <button onclick="saveApiKey()" class="px-4 py-2 rounded-xl bg-cyan-600 text-white font-semibold text-xs">حفظ</button>
+        </div>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">🔊 اختبار صوت جولو</label>
+        <p class="text-xs text-zinc-400">مش سامع جولو؟ علّي صوت الميديا واضغط هنا. النتيجة بتظهر في سجل الأوامر تحت.</p>
+        <button onclick="testVoice()" class="w-full py-2.5 rounded-xl bg-cyan-700 text-white font-semibold text-sm">🔊 اختبر الصوت</button>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">3. اختبار الحركة</label>
+        <div class="grid grid-cols-2 gap-4 items-center bg-zinc-900/60 p-3 rounded-2xl border border-zinc-800">
+          <div class="grid grid-cols-3 gap-1.5 max-w-[150px] mx-auto" dir="ltr">
+            <div></div><button onclick="sendRobotCommand('CMD:FORWARD')" class="p-3 rounded-xl bg-zinc-800 active:bg-cyan-600">▲</button><div></div>
+            <button onclick="sendRobotCommand('CMD:LEFT')" class="p-3 rounded-xl bg-zinc-800 active:bg-cyan-600">◀</button>
+            <button onclick="sendRobotCommand('CMD:STOP')" class="p-3 rounded-xl bg-rose-900/70 text-rose-200 font-bold text-xs">STOP</button>
+            <button onclick="sendRobotCommand('CMD:RIGHT')" class="p-3 rounded-xl bg-zinc-800 active:bg-cyan-600">▶</button>
+            <div></div><button onclick="sendRobotCommand('CMD:BACKWARD')" class="p-3 rounded-xl bg-zinc-800 active:bg-cyan-600">▼</button><div></div>
+          </div>
+          <div class="space-y-2">
+            <button onclick="sendRobotCommand('SERVO:WAVE')" class="w-full py-2 rounded-xl bg-zinc-800 text-xs text-cyan-300 font-semibold">تحية باليد</button>
+            <button onclick="sendRobotCommand('SERVO:NOD')" class="w-full py-2 rounded-xl bg-zinc-800 text-xs text-cyan-300 font-semibold">رفع الإيدين</button>
+            <button onclick="sendRobotCommand('SERVO:CENTER')" class="w-full py-2 rounded-xl bg-zinc-800 text-xs text-zinc-300 font-semibold">نزّل الإيدين</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">4. تعابير الوجه</label>
+        <div class="grid grid-cols-3 gap-2 text-xs">
+          <button onclick="demoExpression('idle')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800">عادي</button>
+          <button onclick="demoExpression('happy')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800">سعيد</button>
+          <button onclick="demoExpression('angry')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-rose-300">غاضب</button>
+          <button onclick="demoExpression('confused')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-amber-300">حائر</button>
+          <button onclick="demoExpression('surprised')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800">مندهش</button>
+          <button onclick="demoExpression('sleepy')" class="py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-indigo-300">نعسان</button>
+        </div>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">6. مشاهد العرض الذكي</label>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <button id="alwaysLiveCameraBtn" onclick="toggleAlwaysLiveCamera()" class="py-2 rounded-lg bg-emerald-900/70 border border-emerald-700 text-emerald-200">📹 الكاميرا لايف دائمًا: تشغيل</button>
+          <button onclick="startPersonWelcome()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">تعرّف على شخص وادعوه</button>
+          <button onclick="toggleLiveCamera()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">تشغيل فيديو الكاميرا</button>
+          <button onclick="saveCameraMemory()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">احفظ صورة ذكري العرض</button>
+          <button onclick="showRememberedImage()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">اعرض آخر صورة</button>
+          <button onclick="detectVoiceDirection()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">اكتشف اتجاه الصوت</button>
+          <button onclick="demoHandSpeech()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">حركة اليد مع الكلام</button>
+        </div>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <label class="block font-semibold text-cyan-400">7. تعريف صانع جولو بالصورة</label>
+        <p class="text-xs text-zinc-400">سجّل صورة واضحة لوجه جوفان ماركو، واسم النداء الذي سيرد به جولو.</p>
+        <input id="creatorNameInput" type="text" value="صناعي" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm" dir="rtl">
+        <input id="creatorPhotoInput" type="file" accept="image/*" capture="environment" onchange="saveCreatorReference(event)" class="w-full text-xs text-zinc-300">
+        <button onclick="clearCreatorReference()" class="w-full py-2 rounded-xl bg-zinc-800 text-xs text-zinc-300">مسح الصورة المرجعية</button>
+        <button onclick="testCreatorRecognition()" class="w-full py-2 rounded-xl bg-cyan-700 text-white text-xs font-bold">اختبر الشخص أمام الكاميرا الآن</button>
+        <div id="creatorReferenceStatus" class="text-[11px] text-cyan-300"></div>
+      </section>
+
+      <section class="space-y-2 border-t border-zinc-800 pt-4">
+        <div class="flex items-center justify-between">
+          <label class="font-semibold text-cyan-400">5. سجل الأوامر</label>
+          <button onclick="clearLog()" class="text-xs text-zinc-500">مسح</button>
+        </div>
+        <div id="commandLogBox" class="bg-black border border-zinc-800 rounded-xl p-3 h-28 overflow-y-auto font-mono text-[11px] text-emerald-400 space-y-1" dir="ltr"></div>
+      </section>
+
+      <video id="cameraVideo" autoplay playsinline muted class="hidden"></video>
+      <canvas id="cameraCanvas" class="hidden"></canvas>
+    </div>
+  </div>
+</div>
+
+<div id="toastBox" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-300">
+  <div id="toastContent" class="px-4 py-2 rounded-full bg-zinc-900/95 border border-cyan-500/50 text-cyan-200 text-xs font-semibold"></div>
+</div>
+
+<script>
+// ================= الحالة العامة =================
+// الذكاء الاصطناعي: Groq (console.groq.com). لو Groq وقفت موديل، غيّر الاسم هنا بس
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b';   // الكلام والأسئلة
+const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';    // الكاميرا (بيفهم الصور)
+const MAX_CHAT_HISTORY = 6;
+const MAX_VISION_MEMORY = 5;  // آخر كام حاجة جولو شافها بالكاميرا يفتكرها
+const AFTER_SPEAK_MS = 1500;  // بعد ما جولو يخلص كلام، يستنى قد إيه قبل ما يسمع تاني
+const MAX_LOG_LINES = 40;
+const AWAKE_MS = 8000; // بعد ما تنادي جولو، يسمع أوامرك التالية 8 ثواني بدون نداء
+const SLEEP_AFTER_MS = 5 * 60 * 1000;
+const DEEP_SLEEP_MS = 60 * 1000;
+
+// ذاكرة الصور: اللي جولو شافه بتتحفظ على الموبايل
+function loadVisionMemory() {
+  try { return JSON.parse(localStorage.getItem('golo_vision_memory') || '[]'); }
+  catch (e) { return []; }
+}
+
+const state = {
+  lang: 'ar',
+  expression: 'idle',
+  wantListening: false,   // هل المستخدم شغّل الاستماع
+  isListening: false,
+  speaking: false,
+  speakId: 0,           // رقم كل رد، عشان رد قديم ما يقطعش رد جديد
+  keepSubtitle: false,  // الرد الأخير يفضل ظاهر على الشاشة
+  lastAnswer: '',
+  requireWakeWord: true,
+  awakeUntil: 0,
+  apiKey: localStorage.getItem('golo_groq_key') || '',
+  bleDevice: null,   // الروبوت اللي اخترناه من قائمة البلوتوث
+  bleRx: null,       // الخانة اللي بنكتب فيها الأوامر
+  isConnected: false,
+  chatHistory: [],
+  speakInterval: null,
+  cameraStream: null,
+  visionMemory: loadVisionMemory(),   // اللي جولو شافه بالكاميرا
+  emotionalExpression: 'idle',
+  lastInteraction: Date.now(),
+  sleepyMode: false,
+  angerLocked: false,
+  waitingForName: false,
+  voiceDirectionStream: null,
+  handSpeechTimer: null,
+  rememberedImage: localStorage.getItem('golo_last_image') || '',
+  creatorReferenceImage: localStorage.getItem('golo_creator_reference') || '',
+  creatorReferenceName: localStorage.getItem('golo_creator_name') || 'صناعي',
+  cameraObscured: false,
+  darkFrameCount: 0,
+  lastCreatorCheck: 0,
+  lastCreatorGreeting: 0,
+  referenceCheckRunning: false,
+  alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true'
+};
+
+const i18n = {
+  ar: {
+    disconnected: 'غير متصل بالمتحكم', connected: 'متصل بالروبوت',
+    idle: 'اضغط المايك ثم نادِ "جولو" وقل أمرك...',
+    listening: 'أستمع... نادِ "جولو" أو "غولو"',
+    thinking: 'جولو يفكر...',
+    yes: 'نعم؟ أنا أسمعك',
+    noKey: 'أضف مفتاح Groq من الإعدادات حتى أجيب عن أسئلتك. الأوامر تعمل بدونه.',
+    notConnected: 'الروبوت غير متصل، اضغط على "غير متصل" فوق واختار Golo'
+  },
+  en: {
+    disconnected: 'Disconnected', connected: 'Robot connected',
+    idle: 'Press the mic, say "Golo" then your command...',
+    listening: 'Listening... say "Golo"',
+    thinking: 'Golo is thinking...',
+    yes: 'Yes? I am listening',
+    noKey: 'Add a Groq key in Settings so I can answer questions. Commands work without it.',
+    notConnected: 'Robot not connected. Tap "not connected" at the top and pick Golo'
+  }
+};
+
+const $ = id => document.getElementById(id);
+const faceStage = $('faceStage');
+const faceContainer = $('faceContainer');
+const leftEye = $('leftEye');
+const rightEye = $('rightEye');
+
+window.addEventListener('DOMContentLoaded', () => {
+  $('aiKeyInput').value = state.apiKey;
+  $('subtitleText').textContent = i18n[state.lang].idle;
+  if (!window.matchMedia('(display-mode: standalone)').matches && !navigator.standalone) {
+    $('installBtn').classList.remove('hidden');
+  } else {
+    $('installBtn').classList.add('hidden');
+  }
+  startBlinkingLoop();
+  setupEyeTracking();
+  initSpeechRecognition();
+  startSleepMonitor();
+  ensureCamera().then(() => {
+    startCameraAwareness();
+    if (state.alwaysLiveCamera) enableLiveCameraPreview();
+  });
+  updateCreatorReferenceStatus();
+  updateAlwaysLiveCameraButton();
+});
+
+// ================= تثبيت جولو كتطبيق على الموبايل =================
+let installPrompt = null;
+
+// الخدمة تشتغل من HTTPS أو من localhost
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  navigator.serviceWorker.register('sw.js').catch(e => console.log('SW failed:', e));
+}
+
+// Chrome بيقول إن جولو ينفع يتثبت: نظهر زرار التثبيت
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPrompt = e;
+  $('installBtn').classList.remove('hidden');
+});
+
+async function installApp() {
+  if (!installPrompt) {
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    if (isIOS) {
+      showToast('اضغط مشاركة ⬆ ثم "إضافة إلى الشاشة الرئيسية"');
+    } else {
+      showToast('من قائمة المتصفح ⋮ اختار "تثبيت التطبيق" أو "التثبيت والتطبيقات"');
+    }
+    return;
+  }
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $('installBtn').classList.add('hidden');
+}
+
+window.addEventListener('appinstalled', () => {
+  $('installBtn').classList.add('hidden');
+  showToast('تم تثبيت جولو على الموبايل');
+});
+
+// ================= واجهة عامة =================
+function showToast(msg) {
+  $('toastContent').textContent = msg;
+  $('toastBox').classList.remove('opacity-0');
+  setTimeout(() => $('toastBox').classList.add('opacity-0'), 2700);
+}
+
+function toggleDrawer(open) {
+  const m = $('settingsModal');
+  m.classList.toggle('hidden', !open);
+  m.classList.toggle('flex', open);
+}
+
+function saveApiKey() {
+  state.apiKey = $('aiKeyInput').value.trim();
+  localStorage.setItem('golo_groq_key', state.apiKey);
+  showToast('تم حفظ المفتاح');
+}
+
+function toggleWakeWordOnly() {
+  state.requireWakeWord = !state.requireWakeWord;
+  $('wakeModeBtn').textContent = state.requireWakeWord ? 'نداء: جولو' : 'استماع حر';
+  showToast(state.requireWakeWord ? 'لن أستجيب إلا عند قول جولو' : 'سأستجيب لأي كلام');
+}
+
+function toggleLanguage() {
+  state.lang = state.lang === 'ar' ? 'en' : 'ar';
+  document.documentElement.lang = state.lang;
+  document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
+  if (state.expression === 'idle') $('subtitleText').textContent = i18n[state.lang].idle;
+  updateConnectionUI(state.isConnected);
+  if (recognition) {
+    recognition.lang = state.lang === 'ar' ? 'ar-EG' : 'en-US';
+    if (state.isListening) recognition.abort(); // يعيد التشغيل تلقائياً باللغة الجديدة
+  }
+}
+
+// ================= الوجه والتعابير =================
+function setExpression(e) {
+  state.expression = e;
+  if (e === 'speaking') {
+    const emotion = state.emotionalExpression === 'idle' ? '' : ` state-${state.emotionalExpression}`;
+    faceStage.className = `face-stage state-speaking${emotion}`;
+  } else {
+    state.emotionalExpression = e === 'idle' || e === 'listening' ? 'idle' : e;
+    faceStage.className = `face-stage state-${e}`;
+  }
+  if (e !== 'speaking') stopMouthWaveform();
+}
+
+function showExpr(e) {
+  setExpression(e);
+  if (e !== 'sleepy' && !(e === 'angry' && state.angerLocked)) {
+    setTimeout(() => { if (state.expression === e) goIdle(); }, 3000);
+  }
+}
+
+function goIdle() {
+  if (state.angerLocked || state.sleepyMode) return;
+  setExpression(state.isListening ? 'listening' : 'idle');
+}
+
+function demoExpression(e) { toggleDrawer(false); showExpr(e); }
+
+function startBlinkingLoop() {
+  const blink = () => {
+    if (state.expression === 'idle' || state.expression === 'listening') {
+      leftEye.classList.add('blinking'); rightEye.classList.add('blinking');
+      setTimeout(() => { leftEye.classList.remove('blinking'); rightEye.classList.remove('blinking'); }, 160);
+    }
+    setTimeout(blink, Math.random() * 3500 + 2200);
+  };
+  setTimeout(blink, 2000);
+}
+
+function setupEyeTracking() {
+  const move = (x, y) => {
+    if (state.expression === 'thinking' || state.expression === 'sleepy') return;
+    const dx = ((x - innerWidth / 2) / (innerWidth / 2)) * 14;
+    const dy = ((y - innerHeight / 2) / (innerHeight / 2)) * 14;
+    faceContainer.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  document.addEventListener('touchmove', e => { if (e.touches[0]) move(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  document.addEventListener('touchend', () => { faceContainer.style.transform = 'translate(0,0)'; });
+  document.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+}
+
+let tapCount = 0, tapTimer = null;
+function handleEyeTap(e) {
+  e.stopPropagation();
+  tapCount++;
+  clearTimeout(tapTimer);
+  if (tapCount >= 2) {
+    tapCount = 0;
+    showExpr('surprised');
+    sendRobotCommand('SERVO:NOD');
+  } else {
+    tapTimer = setTimeout(() => { tapCount = 0; }, 350);
+    showExpr('happy');
+    sendRobotCommand('SERVO:WAVE');
+  }
+}
+function handleFaceTouch() { showExpr('happy'); }
+
+function startMouthWaveform() {
+  stopMouthWaveform();
+  const bars = document.querySelectorAll('#speakingBars .voice-bar');
+  state.speakInterval = setInterval(() => {
+    bars.forEach(b => { b.style.height = `${Math.floor(Math.random() * 40) + 10}px`; });
+  }, 95);
+}
+function stopMouthWaveform() {
+  if (state.speakInterval) { clearInterval(state.speakInterval); state.speakInterval = null; }
+}
+
+// ================= تنظيف النص العربي =================
+function norm(t) {
+  return t.toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')   // التشكيل
+    .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/[^\u0600-\u06FFa-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+const WAKE_WORDS = 'جولو|غولو|جلو|قولو|جولوا|غولوا|golo|gholo|goulo|jolo';
+const wakeRe = new RegExp(`(${WAKE_WORDS})`, 'i');
+const stripRe = new RegExp(`(يا\\s*)?(${WAKE_WORDS})`, 'gi');
+const hasWakeWord = t => wakeRe.test(t);
+const stripWakeWord = t => t.replace(stripRe, ' ').replace(/\s+/g, ' ').trim();
+
+// التعبيرات تتغير تلقائياً حسب نبرة كلام المستخدم
+function detectEmotion(text) {
+  const t = norm(text);
+  if (/(غاضب|اعصبني|مضايقني|مصدعني|مقرفني|قرفني|زعلان مني|hate you|angry|annoying|furious)/.test(t)) return 'angry';
+  if (/(حزين|زعلان|متضايق|متضايقه|متكسر|تعيس|sad|crying|upset)/.test(t)) return 'sad';
+  if (/(نعسان|مدوخ|نام|تعبان جدا|sleepy|tired)/.test(t)) return 'sleepy';
+  if (/(مش فاهم|مش عارف|ايه دا|امالك|حيرني|confused|what do you mean)/.test(t)) return 'confused';
+  if (/(مفاجا|مفاجاه|واه|واو|بجد|صدقني|wow|amazing|surprise)/.test(t)) return 'surprised';
+  if (/(حلو|رائع|جميل|ممتاز|اشطر|احبك|احبك لي|سعيد|فرحان|نايس|nice|love you|great|happy|good)/.test(t)) return 'happy';
+  return 'idle';
+}
+
+function isInsult(text) {
+  const t = norm(text);
+  return /(غبي|غبيه|اغبي|احمق|حمارة|حمار|تافه|تافهه|بطيخ|يا كلب|كلب|حقير|وسخ|ابن الكلب|ابن كلب|ممل|كنب|وجع دماغ|متناكه|stupid|idiot|dumb|shut up|loser|moron)/.test(t);
+}
+
+function isApology(text) {
+  const t = norm(text);
+  return /(انا اسف|انا اسفه|انا متاسف|انا متأسف|انا اعتذر|معتذر|بعتذر|sorry|apologize|apologies)/.test(t);
+}
+
+function isSleepCommand(text) {
+  const t = norm(text);
+  return /(خش نام|خشي نام|نام دلوقتي|ادخل نوم|go to sleep|sleep now)/.test(t);
+}
+
+function isWakeCommand(text) {
+  const t = norm(text);
+  return /(صحى|اصحى|صحي|قوم|wake up|get up)/.test(t);
+}
+
+let deepSleepTimer = null;
+
+function enterSleepWaiting() {
+  if (state.sleepyMode) return;
+  state.sleepyMode = 'waiting';
+  stopSpeaking();
+  setExpression('sleepy');
+  $('subtitleText').textContent = state.lang === 'ar' ? 'بنام... قول خش نام' : 'I am sleepy... say sleep now';
+}
+
+function enterDeepSleep() {
+  state.sleepyMode = 'deep';
+  setExpression('sleepy');
+  $('subtitleText').textContent = state.lang === 'ar' ? 'بنام دلوقتي...' : 'Sleeping...';
+  if (deepSleepTimer) clearTimeout(deepSleepTimer);
+  deepSleepTimer = setTimeout(wakeFromSleep, DEEP_SLEEP_MS);
+}
+
+function wakeFromSleep() {
+  if (deepSleepTimer) clearTimeout(deepSleepTimer);
+  deepSleepTimer = null;
+  state.sleepyMode = false;
+  state.lastInteraction = Date.now();
+  if (state.angerLocked) setExpression('angry');
+  else showExpr('idle');
+  $('subtitleText').textContent = state.lang === 'ar' ? 'صحيت تاني، أنا حاضر' : 'I am awake again';
+}
+
+function startSleepMonitor() {
+  setInterval(() => {
+    if (!state.sleepyMode && !state.speaking && Date.now() - state.lastInteraction >= SLEEP_AFTER_MS) {
+      enterSleepWaiting();
+    }
+  }, 10 * 1000);
+}
+
+function updateCreatorReferenceStatus() {
+  const status = $('creatorReferenceStatus');
+  if (!status) return;
+  if (state.creatorReferenceImage) {
+    status.textContent = 'الصورة محفوظة: سيتم الترحيب بـ ' + state.creatorReferenceName;
+  } else {
+    status.textContent = 'لا توجد صورة مرجعية محفوظة بعد';
+  }
+  const nameInput = $('creatorNameInput');
+  if (nameInput) nameInput.value = state.creatorReferenceName;
+}
+
+function saveCreatorReference(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 360;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d');
+      const scale = Math.min(canvas.width / image.width, canvas.height / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+      state.creatorReferenceImage = canvas.toDataURL('image/jpeg', 0.65);
+      const nameInput = $('creatorNameInput');
+      state.creatorReferenceName = (nameInput?.value || 'صناعي').trim() || 'صناعي';
+      try {
+        localStorage.setItem('golo_creator_reference', state.creatorReferenceImage);
+        localStorage.setItem('golo_creator_name', state.creatorReferenceName);
+      } catch (e) {
+        showToast('الصورة كبيرة؛ استخدم صورة أصغر');
+        return;
+      }
+      state.lastCreatorGreeting = 0;
+      updateCreatorReferenceStatus();
+      showToast('تم حفظ صورة الصانع بنجاح');
+    };
+    image.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearCreatorReference() {
+  state.creatorReferenceImage = '';
+  state.creatorReferenceName = 'صناعي';
+  localStorage.removeItem('golo_creator_reference');
+  localStorage.removeItem('golo_creator_name');
+  updateCreatorReferenceStatus();
+  showToast('تم مسح الصورة المرجعية');
+}
+
+window.addEventListener('change', event => {
+  if (event.target?.id === 'creatorNameInput') {
+    state.creatorReferenceName = event.target.value.trim() || 'صناعي';
+    localStorage.setItem('golo_creator_name', state.creatorReferenceName);
+    updateCreatorReferenceStatus();
+  }
+});
+
+function cameraFrameStats(canvas) {
+  const ctx = canvas.getContext('2d');
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  let sum = 0;
+  let sumSq = 0;
+  let count = 0;
+  let darkPixels = 0;
+  for (let i = 0; i < image.length; i += 16) {
+    const luma = image[i] * 0.299 + image[i + 1] * 0.587 + image[i + 2] * 0.114;
+    sum += luma;
+    sumSq += luma * luma;
+    if (luma < 24) darkPixels++;
+    count++;
+  }
+  const mean = count ? sum / count : 255;
+  const variance = count ? sumSq / count - mean * mean : 0;
+  return { mean, variance, darkRatio: count ? darkPixels / count : 0 };
+}
+
+async function checkCreatorInCamera(force = false) {
+  if (!state.creatorReferenceImage || !state.apiKey) return;
+  if (state.referenceCheckRunning) return;
+  if (!force && Date.now() - state.lastCreatorCheck < 15000) return;
+  state.lastCreatorCheck = Date.now();
+  const video = await ensureCamera();
+  if (!video) return;
+  const canvas = $('cameraCanvas');
+  canvas.width = 480;
+  canvas.height = 360;
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  const liveImage = canvas.toDataURL('image/jpeg', 0.58);
+  state.referenceCheckRunning = true;
+  try {
+    const reply = await callGroq([{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'الصورة الأولى هي شخص مرجعي. الصورة الثانية هي المشهد المباشر. هل الشخص في الصورة الثانية هو الشخص نفسه في الصورة الأولى؟ أجب بكلمة نعم فقط إذا كنت متأكدًا أن الوجه نفسه؛ وإلا أجب بكلمة لا. لا تخترع.' },
+        { type: 'image_url', image_url: { url: state.creatorReferenceImage } },
+        { type: 'image_url', image_url: { url: liveImage } }
+      ]
+    }], GROQ_VISION_MODEL);
+    const match = /^(نعم|ايه|yes)/i.test(reply.trim()) ||
+      /(نفس الشخص|الشخص نفسه|هو الشخص)/.test(reply);
+    if (match && state.angerLocked) {
+      if (force) showToast('جولو غاضب الآن، اعتذر له علشان يفرح');
+    } else if (match && (force || Date.now() - state.lastCreatorGreeting > 30000)) {
+      state.lastCreatorGreeting = Date.now();
+      showExpr('happy');
+      sendRobotCommand('SERVO:WAVE');
+      speakReply(`أهلاً بك يا ${state.creatorReferenceName}! أنا جولو وتشرفت بوجودك.`);
+    } else if (force) {
+      showToast('الشخص أمام الكاميرا غير مطابق للصورة المرجعية');
+    }
+  } catch (error) {
+    appendLog('CREATOR MATCH: ' + error.message);
+  } finally {
+    state.referenceCheckRunning = false;
+  }
+}
+
+async function testCreatorRecognition() {
+  if (!state.creatorReferenceImage) {
+    showToast('ارفع صورة مرجعية للصانع أولًا');
+    return;
+  }
+  if (!state.apiKey) {
+    showToast('أضف مفتاح Groq أولًا');
+    return;
+  }
+  state.lastCreatorCheck = 0;
+  showExpr('thinking');
+  await checkCreatorInCamera(true);
+}
+
+function startCameraAwareness() {
+  setInterval(async () => {
+    if (!state.cameraStream) return;
+    const video = $('cameraVideo');
+    if (video.readyState < 2) return;
+    const canvas = $('cameraCanvas');
+    canvas.width = 160;
+    canvas.height = 120;
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    const stats = cameraFrameStats(canvas);
+    const obscured = stats.mean < 23 || stats.darkRatio > 0.72 || stats.variance < 180;
+
+    if (obscured) {
+      state.darkFrameCount++;
+      if (state.darkFrameCount >= 3 && !state.cameraObscured) {
+        state.cameraObscured = true;
+        if (!state.angerLocked) showExpr('confused');
+        if (!state.speaking) speakReply('وسع يا عم الحاج، الكاميرا مش شايفاك!');
+      }
+    } else {
+      state.darkFrameCount = 0;
+      if (state.cameraObscured) {
+        state.cameraObscured = false;
+        if (!state.angerLocked) showExpr('happy');
+      }
+    }
+
+    if (!state.cameraObscured) checkCreatorInCamera();
+  }, 2000);
+}
+
+async function toggleLiveCamera() {
+  const preview = $('liveCameraPreview');
+  if (preview.classList.contains('open')) {
+    if (state.alwaysLiveCamera) {
+      showToast('الوضع الدائم شغّال، عطله من زر الكاميرا الدائمة');
+      return;
+    }
+    preview.classList.remove('open');
+    preview.srcObject = null;
+    showToast('تم إغلاق فيديو الكاميرا');
+    return;
+  }
+  const video = await ensureCamera();
+  if (!video) return;
+  preview.srcObject = state.cameraStream;
+  preview.classList.add('open');
+  showToast('فيديو الكاميرا شغّال');
+}
+
+async function enableLiveCameraPreview() {
+  const preview = $('liveCameraPreview');
+  const video = await ensureCamera();
+  if (!video) return false;
+  preview.srcObject = state.cameraStream;
+  preview.classList.add('open');
+  return true;
+}
+
+async function toggleAlwaysLiveCamera() {
+  state.alwaysLiveCamera = !state.alwaysLiveCamera;
+  localStorage.setItem('golo_always_live_camera', state.alwaysLiveCamera ? 'true' : 'false');
+  updateAlwaysLiveCameraButton();
+  if (state.alwaysLiveCamera) {
+    const enabled = await enableLiveCameraPreview();
+    showToast(enabled ? 'الكاميرا لايف دائمة شغالة' : 'اسمح للمتصفح باستخدام الكاميرا');
+  } else {
+    $('liveCameraPreview').classList.remove('open');
+    showToast('تم إيقاف وضع الكاميرا الدائمة');
+  }
+}
+
+function updateAlwaysLiveCameraButton() {
+  const button = $('alwaysLiveCameraBtn');
+  if (!button) return;
+  button.textContent = state.alwaysLiveCamera
+    ? '📹 الكاميرا لايف دائمًا: تشغيل'
+    : '📹 الكاميرا لايف دائمًا: إيقاف';
+  button.className = state.alwaysLiveCamera
+    ? 'py-2 rounded-lg bg-emerald-900/70 border border-emerald-700 text-emerald-200'
+    : 'py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300';
+}
+
+async function saveCameraMemory() {
+  const video = await ensureCamera();
+  if (!video) return;
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const canvas = $('cameraCanvas');
+  canvas.width = 480;
+  canvas.height = 360;
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  state.rememberedImage = canvas.toDataURL('image/jpeg', 0.72);
+  try { localStorage.setItem('golo_last_image', state.rememberedImage); } catch (e) {}
+  showExpr('happy');
+  showToast('تم حفظ صورة كذكرى العرض');
+  speakReply('حفظت صورة من مشهد العرض كذكرى.');
+}
+
+function showRememberedImage() {
+  if (!state.rememberedImage) {
+    showToast('لا توجد صورة محفوظة بعد');
+    return;
+  }
+  const preview = $('liveCameraPreview');
+  preview.srcObject = null;
+  preview.removeAttribute('srcObject');
+  preview.src = state.rememberedImage;
+  preview.classList.add('open');
+  showToast('هذه آخر صورة حفظها جولو');
+}
+
+async function startPersonWelcome() {
+  state.waitingForName = false;
+  showExpr('surprised');
+  if (state.apiKey) {
+    await captureAndAnalyzeVision('صف الشخص أمام الكاميرا باختصار، ولا تخترع معلومات غير ظاهرة.');
+  }
+  state.waitingForName = true;
+  speakReply('أتفحص الشخص أمام الكاميرا. قول اسمك علشان أرحب بك شخصيًا.');
+}
+
+function demoHandSpeech() {
+  showExpr('happy');
+  sendRobotCommand('SERVO:WAVE');
+  speakReply('أهلاً بالجمهور. شاهدوا الحركة بتتحرك بالتزامن مع كلماتي.');
+  setTimeout(() => sendRobotCommand('SERVO:NOD'), 700);
+  setTimeout(() => sendRobotCommand('SERVO:CENTER'), 2600);
+}
+
+async function detectVoiceDirection() {
+  showExpr('listening');
+  if (!navigator.mediaDevices?.getUserMedia) {
+    speakReply('ما قدرتش أشغّل اكتشاف الصوت في هذا المتصفح.');
+    return;
+  }
+  if (state.voiceDirectionStream) state.voiceDirectionStream.getTracks().forEach(track => track.stop());
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    state.voiceDirectionStream = stream;
+    const context = new (window.AudioContext || window.webkitAudioContext)();
+    const source = context.createMediaStreamSource(stream);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+    const values = new Uint8Array(analyser.frequencyBinCount);
+    let lastMove = 0;
+    const started = Date.now();
+    const inspect = () => {
+      if (Date.now() - started > 5000) {
+        stream.getTracks().forEach(track => track.stop());
+        state.voiceDirectionStream = null;
+        context.close().catch(() => {});
+        showExpr('happy');
+        speakReply('التقطت الصوت واتجهت للمتحدث.');
+        return;
+      }
+      analyser.getByteFrequencyData(values);
+      const volume = values.reduce((sum, value) => sum + value, 0) / values.length;
+      if (volume > 18 && Date.now() - lastMove > 600) {
+        lastMove = Date.now();
+        faceContainer.style.transition = 'transform .25s';
+        faceContainer.style.transform = 'translateX(16px)';
+        setTimeout(() => { faceContainer.style.transform = 'translateX(0)'; }, 550);
+      }
+      requestAnimationFrame(inspect);
+    };
+    speechSynthesis.cancel();
+    speakReply('قول أي كلام دلوقتي، جولو يرصد صوتك ويحرك نظره ناحيتك.');
+    setTimeout(inspect, 700);
+  } catch (error) {
+    showExpr('confused');
+    speakReply('اسمح للمتصفح باستخدام المايك علشان أجرب اكتشاف اتجاه الصوت.');
+  }
+}
+
+function randomInsultReply() {
+  if (state.lang !== 'ar') {
+    const replies = [
+      'If your point was important, you would not need to hide behind insults.',
+      'Careful with your words. You can disagree without being rude.',
+      'A strong reply starts with respect, not insults.',
+      'I heard that. I am still here to help you, so try speaking calmly.'
+    ];
+    return replies[Math.floor(Math.random() * replies.length)];
+  }
+  const replies = [
+    'الشتيمة ما بتقويش كلامك؛ لو عندك حجة قولها، أنا سامعك.',
+    'الكلام ده مش لطيف، لكن أنا هسيب الرد الغلط ليك واتكلم معاك باحترام.',
+    'لو عندك مشكلة، قولها هادي بدل الشتم، وأنا هساعدك.',
+    'برد فعلا؟ حاول تكمل بالكلام الصح وأنا هرد عليك بهدوء.',
+    'الشتيمة ما بتقويش الحجة؛ قول عايز إيه وأنا فاهمك.',
+    'أنا لسه هنا عشان أساعدك، بس الكلمة الكويسة أكرم.'
+  ];
+  return replies[Math.floor(Math.random() * replies.length)];
+}
+
+// ================= أوامر الحركة (بدون إنترنت) =================
+const CMDS = [
+  ['CMD:STOP',     ['قف', 'توقف', 'وقف', 'كفايه', 'stop', 'halt']],   // الإيقاف أولاً للأمان
+  ['CMD:RIGHT',    ['يمين', 'اليمين', 'لليمين', 'right']],
+  ['CMD:LEFT',     ['يسار', 'اليسار', 'لليسار', 'شمال', 'left']],
+  ['CMD:BACKWARD', ['ارجع', 'رجوع', 'خلف', 'للخلف', 'الخلف', 'ورا', 'وراء', 'back', 'backward', 'reverse']],
+  ['CMD:FORWARD',  ['تقدم', 'امام', 'للامام', 'الامام', 'قدام', 'امشي', 'تحرك', 'forward', 'go', 'move']],
+  ['SERVO:WAVE',   ['سلم', 'سلام', 'السلام', 'تحيه', 'لوح', 'wave', 'hello', 'hi']],
+  ['SERVO:NOD',    ['اومئ', 'وافق', 'هز', 'nod']],
+  ['SERVO:CENTER', ['وسط', 'center']]
+];
+const EXPRS = {
+  angry:     ['غاضب', 'اغضب', 'angry'],
+  confused:  ['حائر', 'محتار', 'confused'],
+  sleepy:    ['نام', 'نعسان', 'sleep'],
+  happy:     ['سعيد', 'افرح', 'happy'],
+  surprised: ['تفاجا', 'مندهش', 'surprised']
+};
+const VISION_WORDS = ['كاميرا', 'شوف', 'مسافه', 'camera', 'distance', 'see'];
+
+// الأمر المباشر لازم يكون جملة قصيرة، والأسئلة الطويلة تروح للذكاء الاصطناعي
+function parseDirectCommand(normText) {
+  const words = normText.split(' ').filter(Boolean);
+  if (words.length === 0 || words.length > 6) return null;
+  const has = list => list.some(w => words.includes(w));
+
+  for (const [cmd, list] of CMDS) if (has(list)) return cmd;
+  for (const [expr, list] of Object.entries(EXPRS)) if (has(list)) return 'EXPR:' + expr;
+  if (has(VISION_WORDS)) return 'VISION';
+  return null;
+}
+
+// مين جولو ومين صنعه: بيتقال لما حد يسأل، ولما الروبوت يشتغل ويتوصل
+const ABOUT_GOLO = {
+  ar: 'أنا الروبوت الذكي جولو، صنعني وبرمجني جوفان ماركو.',
+  en: 'I am Golo, the smart robot. I was made and programmed by Jovan Marko.'
+};
+const GREETING = {
+  ar: 'أهلاً! ' + ABOUT_GOLO.ar,
+  en: 'Hello! ' + ABOUT_GOLO.en
+};
+
+// أسئلة زي: مين صنعك؟ مين اللي برمجك؟ انت مين؟ اسمك ايه؟ (بعد تنظيف النص بـ norm)
+const isIdentityQuestion = t =>
+  /(من انت|مين انت|انت مين|انت ايه|اسمك|صنعك|عملك|صممك|برمجك|اخترعك|سواك|بناك|who are you|your name|who (made|built|created|programmed|designed) you)/.test(t);
+
+// ================= معالجة ما يقوله المستخدم =================
+async function processUserInput(rawText, fromVoice) {
+  const normText = norm(rawText);
+  if (!normText) return;
+  state.lastInteraction = Date.now();
+
+  const awake = Date.now() < state.awakeUntil;
+  const calledNow = hasWakeWord(normText);
+  const commandText = stripWakeWord(normText);
+
+  const specialStateCommand = isApology(commandText) ||
+    state.waitingForName ||
+    (isSleepCommand(commandText) && state.sleepyMode === 'waiting') ||
+    (isWakeCommand(commandText) && state.sleepyMode === 'deep');
+
+  // تجاهل أي كلام بدون نداء (بصمت حتى لا يزعجك)
+  if (fromVoice && state.requireWakeWord && !calledNow && !awake && !specialStateCommand) return;
+
+  state.keepSubtitle = false;   // سؤال جديد: الرد القديم يتشال
+  $('subtitleText').textContent = `"${rawText}"`;
+
+  if (state.waitingForName) {
+    state.waitingForName = false;
+    showExpr('happy');
+    sendRobotCommand('SERVO:WAVE');
+    const personName = rawText.replace(/^(اسمي|انا|أنا)\s+/i, '').trim();
+    speakReply(personName
+      ? `أهلاً يا ${personName}! تشرفت بمعرفتك. أنا جولو، صنعني وبرمجني جوفان ماركو.`
+      : 'أهلاً بك! أنا جولو، وتشرفت بمعرفتك.');
+    return;
+  }
+
+  if (isApology(commandText)) {
+    state.angerLocked = false;
+    state.emotionalExpression = 'happy';
+    showExpr('happy');
+    speakReply(state.lang === 'ar'
+      ? 'متقبل اعتذارك. خلصنا وهنكمل بهدوء.'
+      : 'Apology accepted. We can continue calmly.');
+    return;
+  }
+
+  if (isSleepCommand(commandText) && state.sleepyMode === 'waiting') {
+    enterDeepSleep();
+    return;
+  }
+  if (isWakeCommand(commandText) && state.sleepyMode === 'deep') {
+    wakeFromSleep();
+    return;
+  }
+  if (state.sleepyMode === 'waiting') {
+    setExpression('sleepy');
+    speakReply(state.lang === 'ar' ? 'أنا لسه نايم. قول خش نام.' : 'I am still asleep. Say sleep now.');
+    return;
+  }
+  if (state.sleepyMode === 'deep') {
+    setExpression('sleepy');
+    return;
+  }
+
+  const detectedEmotion = detectEmotion(commandText);
+  if (!state.angerLocked && detectedEmotion !== 'idle') showExpr(detectedEmotion);
+
+  // قال "جولو" فقط
+  if (!commandText) {
+    state.awakeUntil = Date.now() + AWAKE_MS;
+    showExpr('happy');
+    speakReply(i18n[state.lang].yes);
+    return;
+  }
+  state.awakeUntil = Date.now() + AWAKE_MS;
+
+  if (isInsult(commandText)) {
+    state.angerLocked = true;
+    showExpr('angry');
+    speakReply(randomInsultReply());
+    return;
+  }
+
+  if (isIdentityQuestion(commandText)) {
+    showExpr('happy');
+    speakReply(ABOUT_GOLO[state.lang]);
+    return;
+  }
+
+  if (/شايفني|انت شايفني|شكلي|شكلنا|شكلك|انا حلو|انا قمر|انا شكل/.test(commandText)) {
+    if (state.alwaysLiveCamera) enableLiveCameraPreview();
+    await captureAndAnalyzeVision(commandText);
+    return;
+  }
+  if (state.alwaysLiveCamera &&
+      /(قدامك|امامي|أمامي|في الصورة|في الكاميرا|انت شايف|تشوف|شوفني|انا لبس|لبسي|لوني|ده ايه|ده إيه|دي ايه|دي إيه|what do you see|do you see|in front of you)/.test(commandText)) {
+    await captureAndAnalyzeVision(commandText);
+    return;
+  }
+
+  if (/تعر[ف]* على شخص|عرف الشخص|قدم شخص|ادعو الشخص|اتعرف علي/.test(commandText)) {
+    startPersonWelcome();
+    return;
+  }
+  if (/الكاميرا فيديو|تشغيل الكاميرا|شغل الفيديو|شغل كاميرا/.test(commandText)) {
+    toggleAlwaysLiveCamera();
+    return;
+  }
+  if (/كاميرا لايف|الكاميرا لايف|فيديو الكاميرا على طول|الكاميرا على طول/.test(commandText)) {
+    if (!state.alwaysLiveCamera) toggleAlwaysLiveCamera();
+    else enableLiveCameraPreview();
+    return;
+  }
+  if (/احفظ الصورة|احفظ الذكرى|احفظ الكاميرا|صورة ذكري/.test(commandText)) {
+    saveCameraMemory();
+    return;
+  }
+  if (/اعرض الصورة|اعرض الذكرى|آخر صورة|الصورة المحفوظه/.test(commandText)) {
+    showRememberedImage();
+    return;
+  }
+  if (/اتجاه الصوت|مين بيتكلم|اكتشف الصوت|احدد الصوت/.test(commandText)) {
+    detectVoiceDirection();
+    return;
+  }
+  if (/حركة اليد|اليد مع الكلام|حرك ايدك|حرك يدك/.test(commandText)) {
+    demoHandSpeech();
+    return;
+  }
+
+  const direct = parseDirectCommand(commandText);
+  if (direct) {
+    if (direct === 'VISION') {
+      const visualQuestion = commandText
+        .split(' ')
+        .filter(w => !VISION_WORDS.includes(w))
+        .join(' ')
+        .trim();
+      captureAndAnalyzeVision(visualQuestion || 'ما الذي تراه أمامك؟');
+      return;
+    }
+    if (direct.startsWith('EXPR:')) {
+      if (!state.angerLocked) showExpr(direct.slice(5));
+      return;
+    }
+    sendRobotCommand(direct);
+    const names = { 'CMD:FORWARD': 'أتقدم', 'CMD:BACKWARD': 'أرجع', 'CMD:LEFT': 'يسار', 'CMD:RIGHT': 'يمين', 'CMD:STOP': 'توقفت', 'SERVO:WAVE': 'مرحباً!', 'SERVO:NOD': 'حاضر', 'SERVO:CENTER': 'تم' };
+    if (state.lang === 'ar') speakReply(names[direct] || 'حاضر');
+    else { $('subtitleText').textContent = direct; setExpression('happy'); setTimeout(goIdle, 1200); }
+    return;
+  }
+
+  // سؤال عادي -> Groq
+  if (!state.apiKey) { speakReply(i18n[state.lang].noKey); return; }
+  await askAI(rawText);
+}
+
+// ================= الذكاء الاصطناعي (Groq) =================
+function trimHistory(max) {
+  state.chatHistory = state.chatHistory.slice(-max);
+  while (state.chatHistory.length && state.chatHistory[0].role !== 'user') state.chatHistory.shift();
+}
+
+// يبعت الكلام لـ Groq ويرجع الرد كنص
+async function callGroq(messages, model = GROQ_CHAT_MODEL) {
+  const res = await fetch(GROQ_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.apiKey },
+    body: JSON.stringify({ model, messages })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) {
+    const err = data.error?.message || data.error || data.message || ('HTTP ' + res.status);
+    throw new Error(typeof err === 'string' ? err : JSON.stringify(err));
+  }
+  return (data.choices?.[0]?.message?.content || '').trim();
+}
+
+async function askAI(userText) {
+  if (state.angerLocked) setExpression('angry');
+  else setExpression('thinking');
+  $('subtitleText').textContent = i18n[state.lang].thinking;
+
+  // اللي جولو شافه بالكاميرا قبل كده: بيتحط في الـ prompt عشان يفتكره
+  const seen = state.visionMemory.length
+    ? '\nThings you saw through your camera earlier (this is your own memory; use it when the user asks about what you saw):\n' + state.visionMemory.map(m => `- (${m.time}) ${m.text}`).join('\n')
+    : '';
+
+  const systemPrompt = `Your name is Golo (جولو / غولو). Your creator is Jovan Marko (جوفان ماركو).
+Answer in ${state.lang === 'ar' ? 'Arabic' : 'English'}, friendly and simple.
+Use clear Egyptian colloquial Arabic in every Arabic answer. Speak like an adult Egyptian, naturally and respectfully, without childish expressions or phrases.
+Keep a consistent, slightly poetic presentation voice: use short vivid phrases, speak with pride and warmth, and make identity, creator Jovan Marko, and Golo's abilities central when introducing Golo.
+Match the length of your answer to the request: for a simple or casual question, reply in one short sentence; for a request to explain a topic (like a science lesson), give a complete, well-organized explanation as long as needed.
+Do not use emojis or markdown.
+If the user asks you to move or act, append exactly one tag at the end: [CMD:FORWARD], [CMD:BACKWARD], [CMD:LEFT], [CMD:RIGHT], [CMD:STOP], [SERVO:WAVE], [SERVO:NOD], [SERVO:CENTER].${seen}`;
+
+  state.chatHistory.push({ role: 'user', content: userText });
+  trimHistory(MAX_CHAT_HISTORY);
+
+  try {
+    const rawReply = await callGroq([{ role: 'system', content: systemPrompt }, ...state.chatHistory]);
+    const tag = rawReply.match(/\[(CMD:[A-Z]+|SERVO:[A-Z]+)\]/);
+    const clean = rawReply.replace(/\[(CMD:[A-Z]+|SERVO:[A-Z]+)\]/g, '').trim();
+
+    state.chatHistory.push({ role: 'assistant', content: rawReply });
+    trimHistory(MAX_CHAT_HISTORY);
+
+    if (tag) sendRobotCommand(tag[1]);
+    const replyEmotion = detectEmotion(clean);
+    if (!state.angerLocked && replyEmotion !== 'idle') showExpr(replyEmotion);
+    speakReply(clean || (state.lang === 'ar' ? 'لم أفهم، أعد من فضلك.' : 'I did not get that, please repeat.'));
+  } catch (err) {
+    if (state.chatHistory.at(-1)?.role === 'user') state.chatHistory.pop();
+    setExpression('confused');
+    $('subtitleText').textContent = 'خطأ: ' + err.message;
+    setTimeout(() => { if (state.expression === 'confused') goIdle(); }, 3500);
+  }
+}
+
+// ================= النطق =================
+function pickArabicVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const v = speechSynthesis.getVoices() || [];
+  return v.find(x => x.lang === 'ar-EG') || v.find(x => x.lang === 'ar-SA') || v.find(x => x.lang && x.lang.toLowerCase().startsWith('ar')) || null;
+}
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => pickArabicVoice();
+
+// بنقسم الرد لجمل قصيرة: Chrome على الموبايل ساعات بيقطع الكلام الطويل
+function splitSentences(text) {
+  return text.split(/(?<=[.!?؟،,؛:\n])\s+/).map(s => s.trim()).filter(Boolean);
+}
+
+function speakReply(text) {
+  $('subtitleText').textContent = text;
+  state.lastAnswer = text;
+  state.keepSubtitle = true;   // الرد يفضل ظاهر لحد ما تقول حاجة جديدة
+  state.speaking = true;
+  const myTurn = ++state.speakId;
+  if (recognition && state.isListening) { try { recognition.abort(); } catch (e) {} } // لا يسمع نفسه
+  setExpression('speaking');
+  startMouthWaveform();
+
+  let finished = false;
+  let safety = null;
+  const done = () => {
+    if (finished || myTurn !== state.speakId) return;
+    finished = true;
+    clearTimeout(safety);
+    if (state.angerLocked) setExpression('angry');
+    else if (state.sleepyMode) setExpression('sleepy');
+    else setExpression('idle');
+    // نستنى شوية قبل ما المايك يرجع، عشان ما يلقطش آخر كلام جولو
+    setTimeout(() => {
+      if (myTurn !== state.speakId) return;
+      state.speaking = false;
+      resumeListening();
+    }, AFTER_SPEAK_MS);
+  };
+  safety = setTimeout(done, text.length * 150 + 15000); // احتياطي لو النطق علّق
+
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  const parts = splitSentences(text);
+  let i = 0;
+  const speakNext = () => {
+    if (finished || myTurn !== state.speakId) return;
+    if (i >= parts.length) { done(); return; }
+    const u = new SpeechSynthesisUtterance(parts[i++]);
+    if (state.lang === 'ar') {
+      const v = pickArabicVoice();
+      if (v) u.voice = v;
+      u.lang = v ? v.lang : 'ar-EG';
+    } else u.lang = 'en-US';
+    u.rate = state.lang === 'ar' ? 0.88 : 1;
+    u.pitch = state.lang === 'ar'
+      ? (detectEmotion(parts[i - 1]) === 'happy' ? 0.95 : detectEmotion(parts[i - 1]) === 'sad' ? 0.68 : 0.82)
+      : 1;
+    u.onend = speakNext;
+    u.onerror = e => { appendLog('VOICE ERROR: ' + (e.error || 'unknown')); speakNext(); };  // نكمل اللي بعدها
+    speechSynthesis.speak(u);
+  };
+
+  // نستنى المايك يقفل خالص الأول: على أندرويد المايك وهو شغال بيكتم صوت السماعة
+  const startWhenMicOff = (tries = 0) => {
+    if (finished || myTurn !== state.speakId) return;
+    if (state.isListening && tries < 30) { setTimeout(() => startWhenMicOff(tries + 1), 50); return; }
+    setTimeout(async () => {   // Chrome محتاج لحظة بعد cancel قبل ما يتكلم تاني
+      if (finished || myTurn !== state.speakId) return;
+      if (await needGroqVoice()) speakWithGroq(text, myTurn, done);
+      else if ('speechSynthesis' in window) speakNext();
+      else setTimeout(done, 2500);
+    }, 300);
+  };
+  startWhenMicOff();
+}
+
+// ================= صوت عربي من Groq (لو الجهاز مفيهوش صوت عربي) =================
+const GROQ_TTS_URL = 'https://api.groq.com/openai/v1/audio/speech';
+const GROQ_TTS_MODEL = 'canopylabs/orpheus-arabic-saudi';
+let groqVoice = 'abdullah';   // صوت رجولي ناضج؛ الأصوات المتاحة: Abdullah, Fahad, Sultan, Lulwa, Noura, Aisha
+let currentAudio = null;
+let voicesReady = null;
+
+// الأصوات بتتحمّل متأخر شوية في Chrome، فبنستناها (لحد ثانية ونص)
+function waitForVoices() {
+  if (!('speechSynthesis' in window)) return Promise.resolve([]);
+  if (!voicesReady) voicesReady = new Promise(resolve => {
+    if (speechSynthesis.getVoices().length) return resolve();
+    speechSynthesis.addEventListener('voiceschanged', () => resolve(), { once: true });
+    setTimeout(resolve, 1500);
+  });
+  return voicesReady.then(() => speechSynthesis.getVoices());
+}
+
+// نستخدم صوت Groq بس لو الكلام عربي والجهاز مفيهوش صوت عربي ومفتاح Groq موجود
+async function needGroqVoice() {
+  if (state.lang !== 'ar' || !state.apiKey) return false;
+  await waitForVoices();
+  return !pickArabicVoice();
+}
+
+// Groq بياخد أقل من 200 حرف في المرة، فبنقسم الرد لحتت
+function chunkForTts(text, max = 190) {
+  const out = [];
+  let cur = '';
+  for (let s of splitSentences(text)) {
+    while (s.length > max) {   // جملة طويلة جداً: نقطعها عند آخر مسافة
+      const cut = s.lastIndexOf(' ', max) > 0 ? s.lastIndexOf(' ', max) : max;
+      if (cur) { out.push(cur); cur = ''; }
+      out.push(s.slice(0, cut).trim());
+      s = s.slice(cut).trim();
+    }
+    const joined = cur ? cur + ' ' + s : s;
+    if (joined.length <= max) cur = joined;
+    else { out.push(cur); cur = s; }
+  }
+  if (cur) out.push(cur);
+  return out.filter(Boolean);
+}
+
+async function groqSpeechUrl(text) {
+  const tryVoice = async voice => fetch(GROQ_TTS_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + state.apiKey },
+    body: JSON.stringify({ model: GROQ_TTS_MODEL, input: text, voice, response_format: 'wav' })
+  });
+  let res = await tryVoice(groqVoice);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    const msg = err.error?.message || ('HTTP ' + res.status);
+    // لو اسم الصوت محتاج حرف كبير (Fahad بدل fahad) نجرب تاني مرة واحدة
+    const capital = groqVoice[0].toUpperCase() + groqVoice.slice(1);
+    if (!/voice/i.test(msg) || capital === groqVoice) throw new Error(msg);
+    res = await tryVoice(capital);
+    if (!res.ok) {
+      const err2 = await res.json().catch(() => ({}));
+      throw new Error(err2.error?.message || ('HTTP ' + res.status));
+    }
+    groqVoice = capital;
+  }
+  return URL.createObjectURL(await res.blob());
+}
+
+async function speakWithGroq(text, myTurn, done) {
+  appendLog('VOICE: using Groq Arabic voice (' + groqVoice + ')');
+  for (const part of chunkForTts(text)) {
+    if (myTurn !== state.speakId) return;
+    try {
+      const url = await groqSpeechUrl(part);
+      if (myTurn !== state.speakId) { URL.revokeObjectURL(url); return; }
+      await new Promise(resolve => {
+        const a = new Audio(url);
+        currentAudio = a;
+        a.onended = a.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+        a.play().catch(e => { appendLog('VOICE ERROR (play): ' + e.message); resolve(); });
+      });
+    } catch (e) {
+      appendLog('VOICE ERROR (Groq): ' + e.message);
+      showToast('صوت Groq مش شغال: ' + e.message);
+      break;
+    }
+  }
+  currentAudio = null;
+  done();
+}
+
+// Chrome على الموبايل بيمنع الكلام لحد ما المستخدم يضغط على حاجة، فأول ضغطة بتفتح الصوت
+function unlockSpeech() {
+  if (state.speechUnlocked || !('speechSynthesis' in window)) return;
+  state.speechUnlocked = true;
+  const u = new SpeechSynthesisUtterance(' ');
+  u.volume = 0;
+  speechSynthesis.speak(u);
+}
+
+// زرار "اختبر الصوت" في الإعدادات: بيكتب في السجل الأصوات اللي على الجهاز وبيقول جملة
+async function testVoice() {
+  unlockSpeech();
+  const voices = await waitForVoices();
+  const ar = pickArabicVoice();
+  appendLog(`VOICE: ${voices.length} voices on this device, Arabic: ${ar ? ar.name + ' (' + ar.lang + ')' : 'NONE'}`);
+  if (!ar && state.lang === 'ar') {
+    if (state.apiKey) appendLog('VOICE: no Arabic voice here, Golo will use the Groq voice');
+    else showToast('مفيش صوت عربي على الجهاز: ضيف مفتاح Groq أو ثبّت صوت عربي');
+  }
+  speakReply(state.lang === 'ar' ? 'أهلاً، أنا جولو. صوتي شغّال.' : 'Hello, I am Golo. My voice works.');
+}
+
+// يوقف الكلام فوراً ويرجّع المايك
+function stopSpeaking() {
+  state.speakId++;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  state.speaking = false;
+  stopMouthWaveform();
+  resumeListening();
+}
+
+// الضغط على الرد المكتوب = جولو يقراه تاني
+function repeatAnswer() {
+  if (state.lastAnswer && !state.speaking) speakReply(state.lastAnswer);
+}
+
+// ================= التعرف على الصوت (استماع مستمر) =================
+let recognition = null;
+
+function initSpeechRecognition() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  recognition = new SR();
+  recognition.lang = 'ar-EG';
+  recognition.continuous = true;
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 3;
+
+  recognition.onstart = () => {
+    state.isListening = true;
+    $('micBtn').classList.add('mic-on');
+    if (!state.speaking && (state.expression === 'idle')) setExpression('listening');
+    if (state.expression === 'listening' && !state.keepSubtitle) $('subtitleText').textContent = i18n[state.lang].listening;
+  };
+
+  recognition.onresult = (event) => {
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (!event.results[i].isFinal) continue;
+      // نجرب البدائل: لو أي بديل فيه كلمة النداء نستخدمه
+      let best = event.results[i][0].transcript;
+      for (let a = 0; a < event.results[i].length; a++) {
+        const alt = event.results[i][a].transcript;
+        if (hasWakeWord(norm(alt))) { best = alt; break; }
+      }
+      processUserInput(best, true);
+    }
+  };
+
+  recognition.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      state.wantListening = false;
+      showToast('اسمح للمتصفح باستخدام المايك');
+    }
+  };
+
+  recognition.onend = () => {
+    state.isListening = false;
+    if (state.expression === 'listening') setExpression('idle');
+    if (!state.wantListening) $('micBtn').classList.remove('mic-on');
+    resumeListening();
+  };
+}
+
+function resumeListening() {
+  if (!recognition || !state.wantListening || state.speaking || state.isListening) return;
+  setTimeout(() => {
+    if (!state.wantListening || state.speaking || state.isListening) return;
+    try { recognition.start(); } catch (e) {}
+  }, 400);
+}
+
+function toggleListening() {
+  if (!recognition) {
+    toggleQuickText();
+    showToast('المتصفح لا يدعم الصوت، استخدم Chrome أو اكتب هنا');
+    return;
+  }
+  unlockSpeech();
+  state.wantListening = !state.wantListening;
+  if (state.wantListening) {
+    try { recognition.start(); } catch (e) {}
+    showToast('الاستماع شغّال. نادِ: جولو');
+  } else {
+    try { recognition.stop(); } catch (e) {}
+    $('micBtn').classList.remove('mic-on');
+    if (!state.keepSubtitle) $('subtitleText').textContent = i18n[state.lang].idle;
+  }
+}
+
+function toggleQuickText() {
+  const f = $('quickTextForm');
+  f.classList.toggle('hidden');
+  if (!f.classList.contains('hidden')) $('quickTextInput').focus();
+}
+
+function handleTextSubmit(e) {
+  e.preventDefault();
+  unlockSpeech();
+  const input = $('quickTextInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  processUserInput(text, false); // الكتابة لا تحتاج نداء
+}
+
+// ================= الكاميرا =================
+async function ensureCamera() {
+  const video = $('cameraVideo');
+  if (state.cameraStream) return video;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('الكاميرا غير مدعومة'); return null; }
+  try {
+    state.cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
+    });
+    video.srcObject = state.cameraStream;
+    await video.play();
+    return video;
+  } catch (err) { showToast('اسمح للمتصفح باستخدام الكاميرا'); return null; }
+}
+
+// يحفظ اللي جولو شافه (آخر MAX_VISION_MEMORY حاجات) على الموبايل
+function saveVisionMemory(text) {
+  state.visionMemory.push({ time: new Date().toLocaleString('en-GB', { hour12: false }), text });
+  state.visionMemory = state.visionMemory.slice(-MAX_VISION_MEMORY);
+  try { localStorage.setItem('golo_vision_memory', JSON.stringify(state.visionMemory)); } catch (e) {}
+}
+
+// request = طلبك من الصورة (فاضي لو ضغطت زرار الكاميرا)
+async function captureAndAnalyzeVision(request = '') {
+  if (!state.apiKey) { showToast('أضف مفتاح Groq أولاً'); return; }
+  const video = await ensureCamera();
+  if (!video) return;
+  if (state.alwaysLiveCamera) await enableLiveCameraPreview();
+  await new Promise(r => setTimeout(r, 500));
+
+  const canvas = $('cameraCanvas');
+  canvas.width = 480; canvas.height = 360;
+  canvas.getContext('2d').drawImage(video, 0, 0, 480, 360);
+  const imageUrl = canvas.toDataURL('image/jpeg', 0.65);
+
+  setExpression('thinking');
+  $('subtitleText').textContent = 'جولو يفحص الصورة...';
+  try {
+    const task = request
+      ? `السؤال أو الطلب الحالي للمستخدم هو: "${request}". أجب على هذا السؤال تحديدًا باعتماد الصورة. لا تصف المشهد أو الأشياء إلا إذا كان السؤال يطلب ذلك. لا تذكر أنك ترى رجلاً أو وصفًا عامًا قبل الإجابة المباشرة. استخدم إجابة واحدة أو جملتين فقط ما لم يطلب تفصيلًا.`
+      : 'أجب عن سؤال بصري مباشر إذا كان واضحًا؛ وإلا قل إنك تحتاج صورة أكثر وضوحًا ولا تصف المشهد افتراضيًا.';
+    const reply = await callGroq([{ role: 'user', content: [
+      { type: 'text', text: 'أنت جولو. استعمل الصورة من كاميرتك فقط للإجابة على سؤال المستخدم. ' + task + ' استخدم عامية مصرية ناضجة، اجعل الرد مباشرًا ومختصرًا، ولا تستخدم وصفًا جنسيًا أو حكمًا جماليًا إلا بناءً على السؤال الظاهر. لا تستخدم رموزًا تعبيرية ولا تنسيقًا.' },
+      { type: 'image_url', image_url: { url: imageUrl } }
+    ] }], GROQ_VISION_MODEL);
+    if (reply) saveVisionMemory(reply);   // جولو يفتكر اللي شافه
+    speakReply(reply || 'لم أستطع تمييز المشهد.');
+  } catch (e) {
+    setExpression('confused');
+    $('subtitleText').textContent = 'خطأ: ' + e.message;
+    setTimeout(() => { if (state.expression === 'confused') goIdle(); }, 3000);
+  }
+}
+
+// ================= الاتصال بالـ ESP32 =================
+function updateConnectionUI(connected) {
+  state.isConnected = connected;
+  $('hwDot').className = 'w-2.5 h-2.5 rounded-full ' + (connected ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-rose-500 shadow-[0_0_8px_#f43f5e]');
+  $('hwStatusText').textContent = connected ? i18n[state.lang].connected : i18n[state.lang].disconnected;
+}
+
+// خدمة Nordic UART اللي الـ ESP32 بيعلن عنها
+const BLE_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const BLE_RX      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // الموبايل يكتب الأوامر هنا
+
+// الضغط على "غير متصل" فوق = اتصال على طول
+function onStatusTap() {
+  if (state.isConnected) toggleDrawer(true);
+  else connectBluetooth();
+}
+
+async function connectBluetooth() {
+  if (!navigator.bluetooth) {
+    showToast('البلوتوث مش مدعوم هنا، افتح الصفحة في Chrome من رابط https');
+    return;
+  }
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'Golo' }, { services: [BLE_SERVICE] }],
+      optionalServices: [BLE_SERVICE]
+    });
+    if (state.bleDevice && state.bleDevice !== device) {
+      state.bleDevice.removeEventListener('gattserverdisconnected', onBleDisconnected);
+      if (state.bleDevice.gatt.connected) state.bleDevice.gatt.disconnect();
+    }
+    state.bleDevice = device;
+    device.addEventListener('gattserverdisconnected', onBleDisconnected);
+    await openBle();
+    toggleDrawer(false);
+    showToast('تم الاتصال بالروبوت');
+  } catch (e) {
+    if (e.name === 'NotFoundError') return;  // المستخدم قفل القائمة من غير ما يختار
+    appendLog('BLE ERROR: ' + e.message);
+    showToast('فشل الاتصال، قرّب من الروبوت وحاول تاني');
+  }
+}
+
+async function openBle() {
+  const server = await state.bleDevice.gatt.connect();
+  const service = await server.getPrimaryService(BLE_SERVICE);
+  state.bleRx = await service.getCharacteristic(BLE_RX);
+  updateConnectionUI(true);
+  appendLog('BLE CONNECTED -> ' + state.bleDevice.name);
+  greetOnConnect();
+}
+
+// لما الروبوت يشتغل ويتوصل: جولو يسلّم بإيده ويعرّف نفسه
+// (مرة واحدة كل 30 ثانية، عشان لو الاتصال وقع ورجع بسرعة ما يكررش)
+let lastGreetTime = 0;
+function greetOnConnect() {
+  if (Date.now() - lastGreetTime < 30000) return;
+  lastGreetTime = Date.now();
+  sendRobotCommand('SERVO:WAVE');
+  showExpr('happy');
+  speakReply(GREETING[state.lang]);
+}
+
+// لو الاتصال وقع، نحاول نرجع لنفس الروبوت لوحدنا (من غير ما تختاره تاني)
+function onBleDisconnected() {
+  state.bleRx = null;
+  updateConnectionUI(false);
+  appendLog('BLE DISCONNECTED');
+  reconnectBle(1);
+}
+
+function reconnectBle(attempt) {
+  if (attempt > 10) { showToast(i18n[state.lang].notConnected); return; }
+  setTimeout(async () => {
+    if (!state.bleDevice || state.isConnected) return;
+    try { await openBle(); showToast('رجع الاتصال بالروبوت'); }
+    catch (e) { reconnectBle(attempt + 1); }
+  }, 3000);
+}
+
+// البلوتوث بيقبل كتابة واحدة في المرة، فبنرتب الأوامر ورا بعض
+let bleQueue = Promise.resolve();
+function bleWrite(text) {
+  const data = new TextEncoder().encode(text + '\n');
+  bleQueue = bleQueue
+    .then(() => state.bleRx && state.bleRx.writeValueWithResponse(data))
+    .catch(e => appendLog('TX ERROR: ' + e.message));
+}
+
+function sendRobotCommand(cmd) {
+  state.commandsRun++;
+  const badge = $('lastCmdBadge');
+  badge.textContent = cmd;
+  badge.classList.remove('hidden');
+  appendLog('TX: ' + cmd);
+  if (state.bleRx && state.isConnected) {
+    bleWrite(cmd);
+  } else {
+    showToast(i18n[state.lang].notConnected);
+  }
+}
+
+function emergencyStop() {
+  stopSpeaking();
+  sendRobotCommand('CMD:STOP');
+  goIdle();
+  showToast('تم إيقاف الروبوت');
+}
+
+function appendLog(line) {
+  const box = $('commandLogBox');
+  const time = new Date().toLocaleTimeString('en-GB', { hour12: false });
+  const div = document.createElement('div');
+  div.textContent = `[${time}] ${line}`;
+  box.appendChild(div);
+  while (box.children.length > MAX_LOG_LINES) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+function clearLog() { $('commandLogBox').innerHTML = ''; }
+</script>
+</body>
+</html>
