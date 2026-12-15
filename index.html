@@ -577,11 +577,15 @@ function norm(t) {
     .replace(/\s+/g, ' ').trim();
 }
 
-const WAKE_WORDS = 'جولو|غولو|جلو|قولو|جولوا|غولوا|golo|gholo|goulo|jolo';
+const WAKE_WORDS = 'جولو|غولو|جلو|قولو|جولوا|غولوا|جيرو|golo|gholo|goulo|jolo|jiro|jeero|giro';
 const wakeRe = new RegExp(`(${WAKE_WORDS})`, 'i');
 const stripRe = new RegExp(`(يا\\s*)?(${WAKE_WORDS})`, 'gi');
 const hasWakeWord = t => wakeRe.test(t);
 const stripWakeWord = t => t.replace(stripRe, ' ').replace(/\s+/g, ' ').trim();
+const isPhotoCaptureCommand = text =>
+  (/(صورنا|صور لنا|صورلي|صور لي)/.test(text) ||
+    (/(صور|خد|خدي|خدلي|خذ|خذي|خذلي|هات|هاتلي|التقط|لقط|take|capture)/.test(text) &&
+      /(صوره|تصوير|كاميرا|photo|picture)/.test(text)));
 
 // التعبيرات تتغير تلقائياً حسب نبرة كلام المستخدم
 function detectEmotion(text) {
@@ -1722,7 +1726,8 @@ async function processUserInput(rawText, fromVoice) {
     return;
   }
 
-  if (/(صورنا|صور لنا|خدلي صوره|خد لي صوره|خد لنا صوره|خد صوره|صور لي صوره|صور لنا صوره|التقط صوره|التقط لنا صوره|التقط لي صوره|صوره|take (?:a |our )?(?:photo|picture)|capture (?:a )?photo)/.test(commandText)) {
+  if (isPhotoCaptureCommand(commandText)) {
+    showToast('بفتح الكاميرا؛ اختار «سماح» لو طلب المتصفح إذنًا');
     await captureAndSavePhoto();
     return;
   }
@@ -2088,6 +2093,9 @@ function initSpeechRecognition() {
         const alt = event.results[i][a].transcript;
         if (hasWakeWord(norm(alt))) { best = alt; break; }
       }
+      if (isPhotoCaptureCommand(stripWakeWord(norm(best)))) {
+        appendLog('PHOTO VOICE COMMAND HEARD: ' + best);
+      }
       processUserInput(best, true);
     }
   };
@@ -2173,7 +2181,10 @@ async function ensureCamera() {
 
 async function captureAndSavePhoto() {
   const video = await ensureCamera();
-  if (!video) return;
+  if (!video) {
+    speakReply('مش قادر أفتح الكاميرا. اسمح للمتصفح باستخدامها من إعدادات الموقع، وبعدها اطلب الصورة مرة تانية.');
+    return;
+  }
   try {
     if (video.readyState < 2) {
       await new Promise((resolve, reject) => {
