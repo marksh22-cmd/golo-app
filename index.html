@@ -294,6 +294,19 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
   <div id="toastContent" class="px-4 py-2 rounded-full bg-zinc-900/95 border border-cyan-500/50 text-cyan-200 text-xs font-semibold"></div>
 </div>
 
+<div id="photoResultModal" class="fixed inset-0 bg-black/90 z-[80] hidden flex-col items-center justify-center p-4">
+  <div class="w-full max-w-md bg-zinc-950 border border-cyan-700 rounded-2xl p-4 space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="font-bold text-cyan-200">الصورة اتاخدت</h2>
+      <button onclick="closePhotoResult()" aria-label="إغلاق" class="px-3 py-1 rounded-full bg-zinc-800 text-zinc-300">✕</button>
+    </div>
+    <img id="photoResultPreview" alt="الصورة الملتقطة" class="w-full max-h-[55dvh] object-contain rounded-xl bg-black">
+    <p id="photoSaveStatus" class="text-xs text-zinc-300 text-center"></p>
+    <a id="photoDownloadLink" class="block w-full text-center py-3 rounded-xl bg-cyan-700 text-white text-sm font-bold">⬇ حفظ الصورة على الجهاز</a>
+    <p class="text-[10px] text-zinc-500 text-center">اختاري الحفظ لتنزيل ملف الصورة إلى الجهاز. على iPhone يمكن الضغط مطولًا على الصورة ثم حفظها.</p>
+  </div>
+</div>
+
 <script>
 // ================= الحالة العامة =================
 // الذكاء الاصطناعي: Groq (console.groq.com). لو Groq وقفت موديل، غيّر الاسم هنا بس
@@ -365,7 +378,8 @@ const state = {
   alarms: loadAlarms(),
   alarmTimer: null,
   activeAlarmRing: null,
-  alarmAudioContext: null
+  alarmAudioContext: null,
+  lastCapturedPhotoUrl: null
 };
 
 
@@ -2179,6 +2193,74 @@ async function ensureCamera() {
   }
 }
 
+function saveLatestPhotoLocally(blob, filename) {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) {
+      reject(new Error('التخزين المحلي غير مدعوم في هذا المتصفح'));
+      return;
+    }
+
+    const request = indexedDB.open('golo-local-photos', 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains('photos')) {
+        database.createObjectStore('photos', { keyPath: 'id' });
+      }
+    };
+    request.onerror = () => reject(request.error || new Error('تعذر فتح التخزين المحلي'));
+    request.onblocked = () => reject(new Error('أغلق نسخة أخرى من جولو لإكمال حفظ الصورة'));
+    request.onsuccess = () => {
+      const database = request.result;
+      let transaction;
+      try {
+        transaction = database.transaction('photos', 'readwrite');
+        transaction.objectStore('photos').put({
+          id: 'latest',
+          filename,
+          capturedAt: Date.now(),
+          blob
+        });
+      } catch (error) {
+        database.close();
+        reject(error);
+        return;
+      }
+      transaction.oncomplete = () => {
+        database.close();
+        resolve();
+      };
+      transaction.onerror = () => {
+        const error = transaction.error || new Error('تعذر حفظ الصورة محليًا');
+        database.close();
+        reject(error);
+      };
+      transaction.onabort = () => {
+        const error = transaction.error || new Error('أُلغي حفظ الصورة محليًا');
+        database.close();
+        reject(error);
+      };
+    };
+  });
+}
+
+function showPhotoResult(blob, filename, storedLocally) {
+  if (state.lastCapturedPhotoUrl) URL.revokeObjectURL(state.lastCapturedPhotoUrl);
+  state.lastCapturedPhotoUrl = URL.createObjectURL(blob);
+  $('photoResultPreview').src = state.lastCapturedPhotoUrl;
+  $('photoDownloadLink').href = state.lastCapturedPhotoUrl;
+  $('photoDownloadLink').download = filename;
+  $('photoSaveStatus').textContent = storedLocally
+    ? 'احتفظ جولو بنسخة محلية. اضغط حفظ الصورة لتنزيلها إلى الجهاز.'
+    : 'الصورة جاهزة. اضغط حفظ الصورة لتنزيلها إلى الجهاز.';
+  $('photoResultModal').classList.remove('hidden');
+  $('photoResultModal').classList.add('flex');
+}
+
+function closePhotoResult() {
+  $('photoResultModal').classList.add('hidden');
+  $('photoResultModal').classList.remove('flex');
+}
+
 async function captureAndSavePhoto() {
   const video = await ensureCamera();
   if (!video) {
@@ -2209,20 +2291,21 @@ async function captureAndSavePhoto() {
     if (!blob) throw new Error('تعذر تجهيز ملف الصورة');
 
     const filename = `golo-photo-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.hidden = true;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-
-    appendLog('PHOTO SAVED LOCALLY: ' + filename);
+    let storedLocally = false;
+    try {
+      await saveLatestPhotoLocally(blob, filename);
+      storedLocally = true;
+      appendLog('PHOTO STORED IN LOCAL APP DATA: ' + filename);
+    } catch (error) {
+      appendLog('PHOTO LOCAL STORAGE ERROR: ' + error.message);
+    }
+    showPhotoResult(blob, filename, storedLocally);
+    appendLog('PHOTO CAPTURED: ' + filename);
     showExpr('happy');
-    showToast('تم حفظ الصورة في مجلد التنزيلات على الهاتف');
-    speakReply('اتصورت الصورة واتحفظت على موبايلك.');
+    showToast(storedLocally
+      ? 'اتصورت الصورة؛ اضغط زر حفظ الصورة لتنزيلها على الجهاز'
+      : 'اتصورت الصورة؛ اضغط زر حفظ الصورة لتنزيلها');
+    speakReply('اتصورت الصورة. اضغط زر حفظ الصورة اللي ظاهر قدامك عشان تنزلها على الجهاز.');
   } catch (error) {
     appendLog('PHOTO SAVE ERROR: ' + error.message);
     showToast('تعذر حفظ الصورة: ' + error.message);
