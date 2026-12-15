@@ -1,7 +1,8 @@
-const CACHE_NAME = 'golo-app-v20';
+const CACHE_NAME = 'golo-app-v21';
 const APP_FILES = [
   './',
   './index.html',
+  './voice-alarm-time.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'

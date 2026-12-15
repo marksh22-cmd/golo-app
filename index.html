@@ -307,6 +307,7 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
   </div>
 </div>
 
+<script src="voice-alarm-time.js"></script>
 <script>
 // ================= الحالة العامة =================
 // الذكاء الاصطناعي: Groq (console.groq.com). لو Groq وقفت موديل، غيّر الاسم هنا بس
@@ -1394,7 +1395,7 @@ function startAlarmMonitor() {
   checkAlarms();
 }
 
-function parseVoiceAlarm(text) {
+function parseVoiceAlarm(text, after = new Date()) {
   const t = arabicDigitsToLatin(norm(text));
   if (!/(ظبط|اضبط|شغل|تفعيل|انشئ|نبهني|منبه|alarm)/.test(t)) return null;
 
@@ -1415,23 +1416,21 @@ function parseVoiceAlarm(text) {
     });
     if (!amount && /ربع\s*(ساعة|ساعه)/.test(t)) amount = 15 * 60000;
     if (!amount && /نصف\s*(ساعة|ساعه)/.test(t)) amount = 30 * 60000;
-    if (amount > 0) due = new Date(Date.now() + amount);
+    if (amount > 0) due = new Date(after.getTime() + amount);
   }
 
   if (!due) {
-    const clock = t.match(/(?:الساعة|ساعة)\s*(\d{1,2})(?:\s*[:و]\s*(\d{1,2}))?(?:\s*[:و]\s*(\d{1,2}))?/);
+    const clock = parseVoiceAlarmTime(t, after);
     if (clock) {
-      hour = Number(clock[1]);
-      minute = clock[2] ? Number(clock[2]) : 0;
-      second = clock[3] ? Number(clock[3]) : 0;
-      if (/مساء|ليل/.test(t) && hour < 12) hour += 12;
-      if (/صباح|صبح/.test(t) && hour === 12) hour = 0;
-      due = alarmDueTime(hour, minute, second);
+      hour = clock.hour;
+      minute = clock.minute;
+      second = clock.second;
+      due = new Date(clock.dueAt);
     }
   }
 
   if (!due) return null;
-  const labelMatch = t.match(/(?:منبه|منبه ال|منبه)\s*(.+?)(?:\s+(?:الساعة|ساعة|بعد|خلال)|$)/);
+  const labelMatch = t.match(/منبه\s+(?!الساعه\b|ساعه\b)(.+?)(?:\s+(?:الساعه|ساعه|بعد|خلال)|$)/);
   const label = labelMatch && labelMatch[1] ? labelMatch[1].replace(/ظبط|اضبط|شغل|تفعيل/g, '').trim() : 'المنبه';
   if (due.getHours) {
     hour = due.getHours();
