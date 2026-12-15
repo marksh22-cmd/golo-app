@@ -65,6 +65,12 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
 .feature-toggle::after{content:'';display:block;width:18px;height:18px;border-radius:50%;background:#a1a1aa;transition:.2s}
 .feature-toggle.on{background:#0891b2}
 .feature-toggle.on::after{transform:translateX(16px);background:#ecfeff}
+.alarm-clock-picker{direction:ltr;display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:5px;background:#09090b;border:1px solid #0891b2;border-radius:18px;padding:10px;box-shadow:inset 0 0 18px rgba(8,145,178,.12)}
+.alarm-wheel{height:86px;overflow-y:auto;scroll-snap-type:y mandatory;border-radius:12px;background:#18181b;border:1px solid #27272a;padding:0 4px;scrollbar-width:none}
+.alarm-wheel::-webkit-scrollbar{display:none}
+.alarm-wheel option{height:43px;text-align:center}
+.alarm-wheel-label{text-align:center;font-size:10px;color:#67e8f9;margin-top:-2px}
+.alarm-unit{display:flex;flex-direction:column;gap:4px}
 /* الموبايل بالعرض: الوش يصغر حسب الارتفاع عشان الزراير تفضل باينة */
 @media (orientation:landscape) and (max-height:520px){
   .face-container{gap:clamp(6px,3vh,18px)}
@@ -224,6 +230,52 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
         <div id="memoryList" class="space-y-2"></div>
       </section>
 
+      <section class="space-y-3 border-t border-zinc-800 pt-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <label class="block font-semibold text-cyan-400">9. المنبهات</label>
+            <p class="text-[11px] text-zinc-400 mt-1">اضبط الوقت والتكرار، ثم فعّل المنبه.</p>
+          </div>
+          <button onclick="requestAlarmPermission()" class="px-3 py-2 rounded-lg bg-cyan-800 text-cyan-100 text-xs font-bold">السماح بالتنبيه</button>
+        </div>
+
+        <input id="alarmLabelInput" type="text" value="المنبه" placeholder="اسم المنبه، مثل: الدواء" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm">
+        <div class="alarm-clock-picker" aria-label="اختيار وقت المنبه">
+          <div class="alarm-unit">
+            <select id="alarmHourInput" class="alarm-wheel bg-zinc-900 text-white text-lg font-bold" size="2" aria-label="الساعات"></select>
+            <div class="alarm-wheel-label">ساعة</div>
+          </div>
+          <div class="alarm-unit">
+            <select id="alarmMinuteInput" class="alarm-wheel bg-zinc-900 text-white text-lg font-bold" size="2" aria-label="الدقائق"></select>
+            <div class="alarm-wheel-label">دقيقة</div>
+          </div>
+          <div class="alarm-unit">
+            <select id="alarmSecondInput" class="alarm-wheel bg-zinc-900 text-white text-lg font-bold" size="2" aria-label="الثواني"></select>
+            <div class="alarm-wheel-label">ثانية</div>
+          </div>
+          <div class="alarm-unit">
+            <select id="alarmPeriodInput" class="alarm-wheel bg-zinc-900 text-cyan-200 text-sm font-bold" size="2" aria-label="صباحا أو مساء">
+              <option value="am" selected>AM</option>
+              <option value="pm">PM</option>
+            </select>
+            <div class="alarm-wheel-label">ص/م</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <select id="alarmRepeatInput" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm" aria-label="عدد مرات الرنين">
+            <option value="1">يرن مرة واحدة</option>
+            <option value="2">يرن مرتين</option>
+            <option value="5">يرن خمس مرات</option>
+          </select>
+          <select id="alarmFrequencyInput" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm" aria-label="التكرار">
+            <option value="once">مرة واحدة فقط</option>
+            <option value="daily">كل يوم</option>
+          </select>
+        </div>
+        <button onclick="createAlarm()" class="w-full py-2.5 rounded-xl bg-cyan-700 text-white text-sm font-bold">تفعيل المنبه</button>
+        <div id="alarmList" class="space-y-2"></div>
+      </section>
+
       <section class="space-y-2 border-t border-zinc-800 pt-4">
         <div class="flex items-center justify-between">
           <label class="font-semibold text-cyan-400">5. سجل الأوامر</label>
@@ -267,6 +319,13 @@ function loadSavedMemories() {
   catch (e) { return []; }
 }
 
+function loadAlarms() {
+  try {
+    const value = JSON.parse(localStorage.getItem('golo_alarms') || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch (e) { return []; }
+}
+
 const state = {
   lang: 'ar',
   expression: 'idle',
@@ -302,7 +361,10 @@ const state = {
   lastCreatorCheck: 0,
   lastCreatorGreeting: 0,
   referenceCheckRunning: false,
-  alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true'
+  alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true',
+  alarms: loadAlarms(),
+  alarmTimer: null,
+  activeAlarmRing: null
 };
 
 
@@ -352,6 +414,8 @@ window.addEventListener('DOMContentLoaded', () => {
   updateCreatorReferenceStatus();
   updateAlwaysLiveCameraButton();
   renderSavedMemories();
+  populateAlarmWheels();
+  startAlarmMonitor();
 });
 
 // ================= تثبيت جولو كتطبيق على الموبايل =================
@@ -1066,6 +1130,445 @@ const GREETING = {
 const isIdentityQuestion = t =>
   /(من انت|مين انت|انت مين|انت ايه|اسمك|صنعك|عملك|صممك|برمجك|اخترعك|سواك|بناك|who are you|your name|who (made|built|created|programmed|designed) you)/.test(t);
 
+// ================= المنبهات =================
+async function requestAlarmPermission() {
+  if (!('Notification' in window)) {
+    showToast('الإشعارات غير مدعومة في هذا المتصفح');
+    return false;
+  }
+  let permission = Notification.permission;
+  if (permission === 'default') permission = await Notification.requestPermission();
+  if (permission === 'granted') {
+    showToast('تم السماح بتنبيهات المنبه');
+    appendLog('ALARM: notification permission granted');
+    return true;
+  }
+  showToast(permission === 'denied'
+    ? 'فعّل الإشعارات من إعدادات المتصفح'
+    : 'لم يتم تفعيل صلاحية الإشعارات');
+  return false;
+}
+
+function saveAlarms() {
+  localStorage.setItem('golo_alarms', JSON.stringify(state.alarms));
+  renderAlarms();
+}
+
+function populateAlarmWheels() {
+  const fill = (id, max, selected, min = 0) => {
+    const select = $(id);
+    if (!select) return;
+    select.innerHTML = '';
+    for (let i = min; i <= max; i++) {
+      const option = document.createElement('option');
+      option.value = i;
+      option.textContent = String(i).padStart(2, '0');
+      if (i === selected) option.selected = true;
+      select.appendChild(option);
+    }
+  };
+  fill('alarmHourInput', 12, 7, 1);
+  fill('alarmMinuteInput', 59, 0);
+  fill('alarmSecondInput', 59, 0);
+}
+
+function alarmDueTime(hour, minute, second = 0, after = new Date(), period = null) {
+  let hour24 = Number(hour);
+  if (period === 'pm' && hour24 !== 12) hour24 += 12;
+  if (period === 'am' && hour24 === 12) hour24 = 0;
+  const due = new Date(after);
+  due.setHours(hour24, Number(minute), Number(second), 0);
+  if (due <= after) due.setDate(due.getDate() + 1);
+  return due;
+}
+
+function createAlarm() {
+  unlockSpeech();
+  const hour = Number($('alarmHourInput').value);
+  const minute = Number($('alarmMinuteInput').value);
+  const second = Number($('alarmSecondInput').value);
+  const period = $('alarmPeriodInput').value;
+  const label = $('alarmLabelInput').value.trim() || 'المنبه';
+  const repeat = Number($('alarmRepeatInput').value);
+  const frequency = $('alarmFrequencyInput').value;
+  const due = alarmDueTime(hour, minute, second, new Date(), period);
+
+  state.alarms.push({
+    id: Date.now(),
+    label,
+    hour,
+    minute,
+    second,
+    period,
+    repeat,
+    frequency,
+    dueAt: due.getTime(),
+    enabled: true
+  });
+  saveAlarms();
+  requestAlarmPermission();
+  scheduleAlarmCheck();
+  appendLog('ALARM SET: ' + formatAlarmTime(due.getTime()) + ' - ' + label);
+  speakReply(`تم تفعيل المنبه الساعة ${formatAlarmTime(due.getTime())}، اسم المنبه ${label}`);
+}
+
+function formatAlarmTime(timestamp) {
+  return new Date(timestamp).toLocaleString('ar-EG', {
+    weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit'
+  });
+}
+
+function renderAlarms() {
+  const box = $('alarmList');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!state.alarms.length) {
+    const empty = document.createElement('div');
+    empty.className = 'text-[11px] text-zinc-500 text-center py-2';
+    empty.textContent = 'لا توجد منبهات';
+    box.appendChild(empty);
+    return;
+  }
+
+  state.alarms.slice().sort((a, b) => a.dueAt - b.dueAt).forEach(alarm => {
+    const card = document.createElement('div');
+    card.className = 'flex items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-3';
+    const details = document.createElement('div');
+    details.className = 'min-w-0';
+    const title = document.createElement('div');
+    title.className = 'text-xs text-cyan-200 truncate';
+    title.textContent = alarm.label;
+    const time = document.createElement('div');
+    time.className = 'text-[10px] text-zinc-400 mt-1';
+    time.textContent = `${formatAlarmTime(alarm.dueAt)} · ${alarm.repeat === 1 ? 'مرة' : alarm.repeat === 2 ? 'مرتين' : 'خمس مرات'} · ${alarm.frequency === 'daily' ? 'كل يوم' : 'مرة واحدة'}`;
+    details.append(title, time);
+    const remove = document.createElement('button');
+    remove.className = 'px-2 py-1 rounded-lg bg-rose-950/70 text-rose-300 text-xs';
+    remove.textContent = alarm.enabled ? 'حذف' : 'مسح';
+    remove.onclick = () => deleteAlarm(alarm.id);
+    card.append(details, remove);
+    box.appendChild(card);
+  });
+}
+
+function deleteAlarm(id) {
+  state.alarms = state.alarms.filter(alarm => alarm.id !== id);
+  saveAlarms();
+  showToast('تم حذف المنبه');
+}
+
+function beepAlarm() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const context = new AudioCtx();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.frequency.value = 880;
+    oscillator.type = 'sine';
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.35, context.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.7);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.75);
+    setTimeout(() => context.close(), 900);
+  } catch (e) {}
+}
+
+function ringAlarm(alarm) {
+  if (state.activeAlarmRing && state.activeAlarmRing.id === alarm.id) return;
+  let ringCount = 0;
+  state.activeAlarmRing = { id: alarm.id, timer: null };
+  const ring = () => {
+    ringCount++;
+    beepAlarm();
+    showExpr('surprised');
+    speakReply(`المنبه: ${alarm.label}`);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification(`منبه جولو: ${alarm.label}`, {
+          body: `حان وقت ${alarm.label}`,
+          icon: 'icon-192.png',
+          tag: 'golo-alarm-' + alarm.id
+        });
+      } catch (e) {}
+    }
+    if (ringCount >= alarm.repeat) {
+      clearInterval(state.activeAlarmRing.timer);
+      state.activeAlarmRing.timer = null;
+      setTimeout(() => { if (state.activeAlarmRing?.id === alarm.id) state.activeAlarmRing = null; }, 3000);
+    }
+  };
+  ring();
+  if (alarm.repeat > 1) state.activeAlarmRing.timer = setInterval(ring, 9000);
+}
+
+function checkAlarms() {
+  const now = Date.now();
+  let changed = false;
+  state.alarms.forEach(alarm => {
+    if (!alarm.enabled || alarm.dueAt > now) return;
+    ringAlarm(alarm);
+    changed = true;
+    if (alarm.frequency === 'daily') {
+      alarm.dueAt = alarmDueTime(alarm.hour, alarm.minute, alarm.second || 0, new Date(), alarm.period || null).getTime();
+    } else {
+      alarm.enabled = false;
+    }
+  });
+  if (changed) saveAlarms();
+}
+
+function scheduleAlarmCheck() {
+  clearInterval(state.alarmTimer);
+  state.alarmTimer = setInterval(checkAlarms, 1000);
+}
+
+function stopActiveAlarm() {
+  if (!state.activeAlarmRing) return;
+  clearInterval(state.activeAlarmRing.timer);
+  state.activeAlarmRing = null;
+  stopSpeaking();
+}
+
+function startAlarmMonitor() {
+  renderAlarms();
+  scheduleAlarmCheck();
+  checkAlarms();
+}
+
+function parseVoiceAlarm(text) {
+  const t = arabicDigitsToLatin(norm(text));
+  if (!/(ظبط|اضبط|شغل|تفعيل|انشئ|نبهني|منبه|alarm)/.test(t)) return null;
+
+  let due = null;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+
+  if (/بعد|خلال/.test(t)) {
+    let amount = 0;
+    const units = [...t.matchAll(/(\d+)\s*(ثواني|ثانية|ثانويه|دقائق|دقيقه|دقيقة|ساعات|ساعة|ساعه)/g)];
+    units.forEach(match => {
+      const value = Number(match[1]);
+      const unit = match[2];
+      if (/ثان/.test(unit)) amount += value * 1000;
+      else if (/دقيق/.test(unit)) amount += value * 60000;
+      else amount += value * 3600000;
+    });
+    if (!amount && /ربع\s*(ساعة|ساعه)/.test(t)) amount = 15 * 60000;
+    if (!amount && /نصف\s*(ساعة|ساعه)/.test(t)) amount = 30 * 60000;
+    if (amount > 0) due = new Date(Date.now() + amount);
+  }
+
+  if (!due) {
+    const clock = t.match(/(?:الساعة|ساعة)\s*(\d{1,2})(?:\s*[:و]\s*(\d{1,2}))?(?:\s*[:و]\s*(\d{1,2}))?/);
+    if (clock) {
+      hour = Number(clock[1]);
+      minute = clock[2] ? Number(clock[2]) : 0;
+      second = clock[3] ? Number(clock[3]) : 0;
+      if (/مساء|ليل/.test(t) && hour < 12) hour += 12;
+      if (/صباح|صبح/.test(t) && hour === 12) hour = 0;
+      due = alarmDueTime(hour, minute, second);
+    }
+  }
+
+  if (!due) return null;
+  const labelMatch = t.match(/(?:منبه|منبه ال|منبه)\s*(.+?)(?:\s+(?:الساعة|ساعة|بعد|خلال)|$)/);
+  const label = labelMatch && labelMatch[1] ? labelMatch[1].replace(/ظبط|اضبط|شغل|تفعيل/g, '').trim() : 'المنبه';
+  if (due.getHours) {
+    hour = due.getHours();
+    minute = due.getMinutes();
+    second = due.getSeconds();
+  }
+  return { label: label || 'المنبه', hour, minute, second, repeat: 1, frequency: 'once', dueAt: due.getTime(), enabled: true };
+}
+function arabicDigitsToLatin(text) {
+  const digits = {'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9','۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9'};
+  return text.replace(/[٠-٩۰-۹]/g, d => digits[d] || d);
+}
+
+function parseReminder(text) {
+  if (!/(فكرني|ذكرتني|فكرنى|ذكرني|تذكير|منبه|remind|reminder|alarm)/.test(norm(text))) return null;
+  const t = arabicDigitsToLatin(norm(text));
+  const now = new Date();
+  let due = null;
+
+  let match = t.match(/(?:بعد|بعدها)\s+(?:(\d+)\s*)?(ربع|نصف|ثلث|ثلاثة ارباع|ثلاثه ارباع)\s*(ساعة|ساعه)?/);
+  if (match) {
+    const fraction = match[2];
+    const minutes = fraction === 'ربع' ? 15 : fraction === 'نصف' ? 30 : fraction === 'ثلث' ? 20 : 45;
+    due = new Date(now.getTime() + minutes * 60000);
+  }
+
+  if (!due) {
+    match = t.match(/(?:بعد|بعدها)\s+(?:(\d+)\s*)?(دقيقه|دقيقة|دقايق|دقائق|ساعه|ساعة|ساعات|ساعة ونص|ساعه ونص)/);
+    if (match) {
+      let amount = match[1] ? Number(match[1]) : 1;
+      const unit = match[2];
+      if (/دقيق/.test(unit)) due = new Date(now.getTime() + amount * 60000);
+      else if (/نص/.test(unit)) due = new Date(now.getTime() + (amount + 0.5) * 3600000);
+      else due = new Date(now.getTime() + amount * 3600000);
+    }
+  }
+
+  if (!due) {
+    match = t.match(/(?:الساعة|الساعة حوالي|الساعة عند|ساعة)\s*(\d{1,2})(?::(\d{1,2}))?/);
+    if (match) {
+      let hour = Number(match[1]);
+      const minute = match[2] ? Number(match[2]) : 0;
+      if (/مساء|ليل/.test(t) && hour < 12) hour += 12;
+      if (/صباح|صبح|صبح/.test(t) && hour === 12) hour = 0;
+      due = new Date(now);
+      due.setHours(hour, minute, 0, 0);
+      if (/بكره|غدا|غدًا|tomorrow|next day/.test(t)) {
+        due.setDate(due.getDate() + 1);
+      }
+      else if (due <= now) due.setDate(due.getDate() + 1);
+    }
+  }
+
+  if (!due) return null;
+  let message = text
+    .replace(/^(يا\s*)?(جولو|غولو|جلو|قولو)[،,:]?\s*/i, '')
+    .replace(/^(فكرني|ذكرتني|فكرنى|ذكرني|تذكير|منبه)\s*/i, '')
+    .replace(/\b(remind me|reminder|alarm)\b\s*/i, '')
+    .replace(/^(ان|اني|اني لازم|إني|اني أحتاج)\s*/i, '')
+    .trim();
+  message = message || 'حان وقت التذكير';
+
+  return {
+    id: Date.now(),
+    message,
+    dueAt: due.getTime(),
+    createdAt: now.getTime(),
+    fired: false
+  };
+}
+
+async function requestReminderPermission() {
+  if (!('Notification' in window)) {
+    showToast('الإشعارات غير مدعومة في هذا المتصفح');
+    return false;
+  }
+  let permission = Notification.permission;
+  if (permission === 'default') permission = await Notification.requestPermission();
+  if (permission === 'granted') {
+    showToast('تم السماح بإشعارات المنبه');
+    appendLog('REMINDER: notification permission granted');
+    return true;
+  }
+  showToast(permission === 'denied'
+    ? 'الإشعارات مرفوضة؛ فعّلها من إعدادات المتصفح'
+    : 'لم يتم تفعيل صلاحية الإشعارات');
+  return false;
+}
+
+function saveReminders() {
+  localStorage.setItem('golo_reminders', JSON.stringify(state.reminders));
+  renderReminders();
+}
+
+function formatReminderTime(timestamp) {
+  return new Date(timestamp).toLocaleString(state.lang === 'ar' ? 'ar-EG' : 'en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+  });
+}
+
+async function addReminder(reminder) {
+  state.reminders.push(reminder);
+  state.reminders = state.reminders.filter(r => r && r.dueAt > Date.now() - 86400000);
+  saveReminders();
+  await requestReminderPermission();
+  scheduleReminderCheck();
+  appendLog('REMINDER SET: ' + formatReminderTime(reminder.dueAt) + ' - ' + reminder.message);
+  speakReply(state.lang === 'ar'
+    ? `حاضر، هفكرك في ${formatReminderTime(reminder.dueAt)} بخصوص ${reminder.message}`
+    : `Reminder set for ${formatReminderTime(reminder.dueAt)}: ${reminder.message}`);
+}
+
+function renderReminders() {
+  const box = $('reminderList');
+  if (!box) return;
+  box.innerHTML = '';
+  const active = state.reminders.filter(r => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
+  if (!active.length) {
+    const empty = document.createElement('div');
+    empty.className = 'text-[11px] text-zinc-500 text-center py-2';
+    empty.textContent = 'لا توجد منبهات';
+    box.appendChild(empty);
+    return;
+  }
+  active.forEach(reminder => {
+    const card = document.createElement('div');
+    card.className = 'flex items-center justify-between gap-2 bg-zinc-900 border border-zinc-800 rounded-xl p-3';
+    const details = document.createElement('div');
+    details.className = 'min-w-0';
+    const title = document.createElement('div');
+    title.className = 'text-xs text-cyan-200 truncate';
+    title.textContent = reminder.message;
+    const time = document.createElement('div');
+    time.className = 'text-[10px] text-zinc-400 mt-1';
+    time.textContent = formatReminderTime(reminder.dueAt);
+    details.append(title, time);
+    const remove = document.createElement('button');
+    remove.className = 'px-2 py-1 rounded-lg bg-rose-950/70 text-rose-300 text-xs';
+    remove.textContent = 'حذف';
+    remove.onclick = () => deleteReminder(reminder.id);
+    card.append(details, remove);
+    box.appendChild(card);
+  });
+}
+
+function deleteReminder(id) {
+  state.reminders = state.reminders.filter(r => r.id !== id);
+  saveReminders();
+  showToast('تم حذف المنبه');
+}
+
+function fireReminder(reminder) {
+  if (reminder.fired) return;
+  reminder.fired = true;
+  saveReminders();
+  showExpr('surprised');
+  const text = `تذكير: ${reminder.message}`;
+  speakReply(text);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      const notification = new Notification('منبه جولو', {
+        body: reminder.message,
+        icon: 'icon-192.png',
+        tag: 'golo-reminder-' + reminder.id
+      });
+      notification.onclick = () => {
+        window.focus();
+        notification.close();
+      };
+    } catch (e) {}
+  }
+  appendLog('REMINDER FIRED: ' + reminder.message);
+}
+
+function scheduleReminderCheck() {
+  clearInterval(state.reminderTimer);
+  state.reminderTimer = setInterval(checkReminders, 1000);
+}
+
+function checkReminders() {
+  const now = Date.now();
+  state.reminders.forEach(reminder => {
+    if (!reminder.fired && reminder.dueAt <= now) fireReminder(reminder);
+  });
+}
+
+function startReminderMonitor() {
+  renderReminders();
+  scheduleReminderCheck();
+  checkReminders();
+}
+
 // ================= معالجة ما يقوله المستخدم =================
 async function processUserInput(rawText, fromVoice) {
   const normText = norm(rawText);
@@ -1147,6 +1650,27 @@ async function processUserInput(rawText, fromVoice) {
     return;
   }
   state.awakeUntil = Date.now() + AWAKE_MS;
+
+  const voiceAlarm = parseVoiceAlarm(commandText);
+  if (voiceAlarm) {
+    state.alarms.push({
+      id: Date.now(),
+      label: voiceAlarm.label,
+      hour: voiceAlarm.hour,
+      minute: voiceAlarm.minute,
+      second: voiceAlarm.second,
+      repeat: voiceAlarm.repeat,
+      frequency: voiceAlarm.frequency,
+      dueAt: voiceAlarm.dueAt,
+      enabled: true
+    });
+    saveAlarms();
+    requestAlarmPermission();
+    scheduleAlarmCheck();
+    appendLog('ALARM SET BY VOICE: ' + formatAlarmTime(voiceAlarm.dueAt) + ' - ' + voiceAlarm.label);
+    speakReply(`تم ضبط المنبه صوتيًا في ${formatAlarmTime(voiceAlarm.dueAt)}، اسم المنبه ${voiceAlarm.label}`);
+    return;
+  }
 
   if (isInsult(commandText)) {
     state.angerLocked = true;
@@ -1739,6 +2263,7 @@ function sendRobotCommand(cmd) {
 }
 
 function emergencyStop() {
+  stopActiveAlarm();
   stopSpeaking();
   sendRobotCommand('CMD:STOP');
   goIdle();

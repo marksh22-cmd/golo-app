@@ -1,4 +1,4 @@
-const CACHE_NAME = 'golo-app-v15';
+const CACHE_NAME = 'golo-app-v19';
 const APP_FILES = [
   './',
   './index.html',
