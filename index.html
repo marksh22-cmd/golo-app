@@ -239,7 +239,7 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
           <button onclick="requestAlarmPermission()" class="px-3 py-2 rounded-lg bg-cyan-800 text-cyan-100 text-xs font-bold">السماح بالتنبيه</button>
         </div>
 
-        <input id="alarmLabelInput" type="text" value="المنبه" placeholder="اسم المنبه، مثل: الدواء" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm">
+        <input id="alarmLabelInput" type="text" value="أغنية عن JOLO زينه" placeholder="اسم المنبه، مثل: الدواء" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm">
         <div class="alarm-clock-picker" aria-label="اختيار وقت المنبه">
           <div class="alarm-unit">
             <select id="alarmHourInput" class="alarm-wheel bg-zinc-900 text-white text-lg font-bold" size="2" aria-label="الساعات"></select>
@@ -364,7 +364,8 @@ const state = {
   alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true',
   alarms: loadAlarms(),
   alarmTimer: null,
-  activeAlarmRing: null
+  activeAlarmRing: null,
+  alarmAudioContext: null
 };
 
 
@@ -1184,11 +1185,12 @@ function alarmDueTime(hour, minute, second = 0, after = new Date(), period = nul
 
 function createAlarm() {
   unlockSpeech();
+  prepareAlarmAudio();
   const hour = Number($('alarmHourInput').value);
   const minute = Number($('alarmMinuteInput').value);
   const second = Number($('alarmSecondInput').value);
   const period = $('alarmPeriodInput').value;
-  const label = $('alarmLabelInput').value.trim() || 'المنبه';
+  const label = $('alarmLabelInput').value.trim() || 'أغنية عن JOLO زينه';
   const repeat = Number($('alarmRepeatInput').value);
   const frequency = $('alarmFrequencyInput').value;
   const due = alarmDueTime(hour, minute, second, new Date(), period);
@@ -1257,24 +1259,61 @@ function deleteAlarm(id) {
   showToast('تم حذف المنبه');
 }
 
-function beepAlarm() {
+function prepareAlarmAudio() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) {
+    showToast('الصوت غير مدعوم في هذا المتصفح');
+    appendLog('ALARM AUDIO ERROR: AudioContext is unavailable');
+    return false;
+  }
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const context = new AudioCtx();
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.frequency.value = 880;
-    oscillator.type = 'sine';
-    gain.gain.setValueAtTime(0.0001, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.35, context.currentTime + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.7);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start();
-    oscillator.stop(context.currentTime + 0.75);
-    setTimeout(() => context.close(), 900);
-  } catch (e) {}
+    if (!state.alarmAudioContext || state.alarmAudioContext.state === 'closed') {
+      state.alarmAudioContext = new AudioCtx();
+    }
+    if (state.alarmAudioContext.state === 'suspended') {
+      state.alarmAudioContext.resume().catch(error => {
+        appendLog('ALARM AUDIO ERROR: ' + error.message);
+        showToast('تعذر تفعيل صوت المنبه؛ اضغط الشاشة ثم أعد ضبطه');
+      });
+    }
+    return true;
+  } catch (error) {
+    appendLog('ALARM AUDIO ERROR: ' + error.message);
+    showToast('تعذر تفعيل صوت المنبه');
+    return false;
+  }
+}
+
+async function beepAlarm() {
+  const context = state.alarmAudioContext;
+  if (!context) {
+    appendLog('ALARM AUDIO ERROR: audio was not unlocked by a user gesture');
+    showToast('اضغط الشاشة مرة لتفعيل صوت المنبه');
+    return;
+  }
+  try {
+    if (context.state === 'suspended') await context.resume();
+    const melody = [659.25, 783.99, 987.77, 1174.66, 987.77, 783.99, 880, 1046.5, 1318.51];
+    const noteLength = 0.24;
+    const startAt = context.currentTime + 0.03;
+    melody.forEach((frequency, index) => {
+      const start = startAt + index * noteLength;
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = 'triangle';
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.8, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + noteLength * 0.88);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + noteLength);
+    });
+  } catch (error) {
+    appendLog('ALARM AUDIO ERROR: ' + error.message);
+    showToast('تعذر تشغيل نغمة المنبه');
+  }
 }
 
 function ringAlarm(alarm) {
@@ -1285,7 +1324,7 @@ function ringAlarm(alarm) {
     ringCount++;
     beepAlarm();
     showExpr('surprised');
-    speakReply(`المنبه: ${alarm.label}`);
+    speakReply(alarm.label);
     if ('Notification' in window && Notification.permission === 'granted') {
       try {
         new Notification(`منبه جولو: ${alarm.label}`, {
@@ -1653,6 +1692,7 @@ async function processUserInput(rawText, fromVoice) {
 
   const voiceAlarm = parseVoiceAlarm(commandText);
   if (voiceAlarm) {
+    prepareAlarmAudio();
     state.alarms.push({
       id: Date.now(),
       label: voiceAlarm.label,
@@ -2081,6 +2121,7 @@ function toggleListening() {
   unlockSpeech();
   state.wantListening = !state.wantListening;
   if (state.wantListening) {
+    prepareAlarmAudio();
     try { recognition.start(); } catch (e) {}
     showToast('الاستماع شغّال. نادِ: جولو');
   } else {
