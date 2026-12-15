@@ -408,10 +408,8 @@ window.addEventListener('DOMContentLoaded', () => {
   setupEyeTracking();
   initSpeechRecognition();
   startSleepMonitor();
-  ensureCamera().then(() => {
-    startCameraAwareness();
-    if (state.alwaysLiveCamera) enableLiveCameraPreview();
-  });
+  startCameraAwareness();
+  if (state.alwaysLiveCamera) enableLiveCameraPreview();
   updateCreatorReferenceStatus();
   updateAlwaysLiveCameraButton();
   renderSavedMemories();
@@ -1724,6 +1722,11 @@ async function processUserInput(rawText, fromVoice) {
     return;
   }
 
+  if (/(صورنا|صور لنا|خدلي صوره|خد لي صوره|خد لنا صوره|خد صوره|صور لي صوره|صور لنا صوره|التقط صوره|التقط لنا صوره|التقط لي صوره|صوره|take (?:a |our )?(?:photo|picture)|capture (?:a )?photo)/.test(commandText)) {
+    await captureAndSavePhoto();
+    return;
+  }
+
   if (/شايفني|انت شايفني|شكلي|شكلنا|شكلك|انا حلو|انا قمر|انا شكل/.test(commandText)) {
     if (state.alwaysLiveCamera) enableLiveCameraPreview();
     await captureAndAnalyzeVision(commandText);
@@ -2159,7 +2162,60 @@ async function ensureCamera() {
     video.srcObject = state.cameraStream;
     await video.play();
     return video;
-  } catch (err) { showToast('اسمح للمتصفح باستخدام الكاميرا'); return null; }
+  } catch (err) {
+    appendLog('CAMERA ERROR: ' + err.name + ': ' + err.message);
+    showToast(err.name === 'NotAllowedError'
+      ? 'اسمح للمتصفح باستخدام الكاميرا لالتقاط الصورة'
+      : 'تعذر تشغيل الكاميرا: ' + err.message);
+    return null;
+  }
+}
+
+async function captureAndSavePhoto() {
+  const video = await ensureCamera();
+  if (!video) return;
+  try {
+    if (video.readyState < 2) {
+      await new Promise((resolve, reject) => {
+        const onLoaded = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        const timeout = setTimeout(() => {
+          video.removeEventListener('loadeddata', onLoaded);
+          reject(new Error('انتهت مهلة تشغيل الكاميرا'));
+        }, 5000);
+        video.addEventListener('loadeddata', onLoaded, { once: true });
+      });
+    }
+
+    const canvas = $('cameraCanvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    if (!canvas.width || !canvas.height) throw new Error('الكاميرا لم توفر صورة صالحة');
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    if (!blob) throw new Error('تعذر تجهيز ملف الصورة');
+
+    const filename = `golo-photo-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.hidden = true;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+    appendLog('PHOTO SAVED LOCALLY: ' + filename);
+    showExpr('happy');
+    showToast('تم حفظ الصورة في مجلد التنزيلات على الهاتف');
+    speakReply('اتصورت الصورة واتحفظت على موبايلك.');
+  } catch (error) {
+    appendLog('PHOTO SAVE ERROR: ' + error.message);
+    showToast('تعذر حفظ الصورة: ' + error.message);
+  }
 }
 
 // يحفظ اللي جولو شافه (آخر MAX_VISION_MEMORY حاجات) على الموبايل
