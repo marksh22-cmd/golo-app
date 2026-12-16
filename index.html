@@ -1944,6 +1944,17 @@ async function processUserInput(rawText, fromVoice) {
     return;
   }
 
+  // "شوف الدواء ده": يصوّر العلبة ويقول معلومات عامة عن الدواء
+  if (isMedicineRequest(commandText)) {
+    analyzeMedicine();
+    return;
+  }
+  // "شوف ايدي فين": يشوف إيدك بتشاور فين ويتحرك في الاتجاه ده
+  if (isPointingRequest(commandText)) {
+    followPointingHand();
+    return;
+  }
+
   const savedMemory = findSavedMemory(commandText);
   if (savedMemory && /(تذكر|افتكر|اعرف|ذاكرت|معلومات|مين|ايه|إيه|ما هو|what|remember|who|name)/.test(commandText)) {
     showExpr('happy');
@@ -2780,6 +2791,110 @@ async function captureAndAnalyzeVision(request = '') {
   }
 }
 
+// ================= صورة من الكاميرا (للدواء وللإيد) =================
+// بيصوّر صورة واحدة ويرجّعها كـ data URL، أو null لو الكاميرا مش شغالة
+async function captureCameraImage(width = 480, height = 360, quality = 0.65) {
+  const video = await ensureCamera();
+  if (!video) return null;
+  if (state.alwaysLiveCamera) await enableLiveCameraPreview();
+  await new Promise(r => setTimeout(r, 500));   // الكاميرا تظبط الإضاءة
+  const canvas = $('cameraCanvas');
+  canvas.width = width; canvas.height = height;
+  canvas.getContext('2d').drawImage(video, 0, 0, width, height);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+function showVisionError(e) {
+  setExpression('confused');
+  $('subtitleText').textContent = 'خطأ: ' + e.message;
+  setTimeout(() => { if (state.expression === 'confused') goIdle(); }, 3000);
+}
+
+// ================= "شوف الدواء ده" =================
+// كلمة دواء + كلمة شوف/اقرا/ايه/ده... (عشان "فكرني بالدواء" تفضل منبه مش كاميرا)
+function isMedicineRequest(t) {
+  const medicine = /(دواء|دوا|علاج|برشام|حبوب|حبايه|اقراص|قرص|كبسول|شراب|مرهم|medicine|medication|pills?|tablets?|drug)/.test(t);
+  const LOOK_WORDS = ['شوف', 'بص', 'اقرا', 'ايه', 'اسم', 'اسمه', 'عرفني', 'قولي', 'ده', 'دي', 'دا', 'what', 'see', 'look', 'read', 'this'];
+  const look = t.split(' ').some(w => LOOK_WORDS.includes(w));   // كلمة كاملة، مش حتة من كلمة
+  return medicine && look;
+}
+
+async function analyzeMedicine() {
+  if (!state.apiKey) { showToast('أضف مفتاح Groq أولاً'); return; }
+  // صورة أكبر وأوضح عشان الكلام المكتوب على العلبة يتقري
+  const imageUrl = await captureCameraImage(960, 720, 0.8);
+  if (!imageUrl) return;
+
+  setExpression('thinking');
+  $('subtitleText').textContent = 'جولو بيقرا علبة الدواء...';
+  try {
+    const reply = await callGroq([{
+      role: 'user',
+      content: [
+        { type: 'text', text:
+          'أنت الروبوت جولو. في الصورة دواء (علبة أو شريط أو زجاجة). اقرا المكتوب عليه وقول بالعامية المصرية في 3 أو 4 جمل قصيرة: ' +
+          'اسم الدواء والمادة الفعالة والتركيز لو باينين، وبيستخدم في إيه بشكل عام، وأهم تحذير عام معروف عنه. ' +
+          'لو الاسم مش واضح أو مش متأكد، قول كده بصراحة واطلب تقرّب العلبة للكاميرا، وما تخمنش. ' +
+          'ما تديش جرعة لشخص معين. اختم بجملة إن الجرعة الصح من النشرة أو من الدكتور أو الصيدلي. ' +
+          'من غير رموز تعبيرية ومن غير تنسيق.' },
+        { type: 'image_url', image_url: { url: imageUrl } }
+      ]
+    }], GROQ_VISION_MODEL);
+    speakReply(reply || 'مش قادر أقرا الدواء. قرّب العلبة من الكاميرا وجرب تاني.');
+  } catch (e) {
+    showVisionError(e);
+  }
+}
+
+// ================= "شوف ايدي فين" =================
+// لو الروبوت بيروح عكس الإيد (شمال بدل يمين)، خلي القيمة دي true
+const POINT_SWAP_LEFT_RIGHT = false;
+let pointFollowTimer = null;
+
+function isPointingRequest(t) {
+  return /(ايدي|يدي|صباعي|اصبعي|my hand|my finger)\s*(فين|بتشاور|ناحيه|اتجاه)|(بشاور|اشاور|شاور)\s*(فين|على فين|علي فين)|(اتبع|امشي مع|روح مع)\s*(ايدي|صباعي|اصبعي)|where (is )?my hand|follow my (hand|finger)|where am i pointing/.test(t);
+}
+
+async function followPointingHand() {
+  if (!state.apiKey) { showToast('أضف مفتاح Groq أولاً'); return; }
+  const imageUrl = await captureCameraImage();
+  if (!imageUrl) return;
+
+  setExpression('thinking');
+  $('subtitleText').textContent = 'جولو بيشوف إيدك بتشاور فين...';
+  try {
+    const reply = await callGroq([{
+      role: 'user',
+      content: [
+        { type: 'text', text:
+          'Look at the person\'s hand or finger in this photo. Which way is it pointing, as seen in the image? ' +
+          'Answer with exactly one word: LEFT (toward the left side of the image), RIGHT (toward the right side of the image), ' +
+          'FORWARD (straight toward the camera or straight ahead), or NONE (no clear pointing hand). No other words.' },
+        { type: 'image_url', image_url: { url: imageUrl } }
+      ]
+    }], GROQ_VISION_MODEL);
+
+    let dir = ((reply || '').toUpperCase().match(/\b(LEFT|RIGHT|FORWARD|NONE)\b/) || [, 'NONE'])[1];
+    if (POINT_SWAP_LEFT_RIGHT && (dir === 'LEFT' || dir === 'RIGHT')) dir = dir === 'LEFT' ? 'RIGHT' : 'LEFT';
+    appendLog('POINTING: ' + dir + ' (AI said: ' + (reply || '').slice(0, 40) + ')');
+
+    clearTimeout(pointFollowTimer);
+    if (dir === 'LEFT' || dir === 'RIGHT') {
+      // يلف ناحية الإيد، وبعدين يمشي قدام في الاتجاه ده
+      sendRobotCommand(dir === 'LEFT' ? 'CMD:LEFT' : 'CMD:RIGHT');
+      speakReply(dir === 'LEFT' ? 'إيدك بتشاور شمال. رايح شمال.' : 'إيدك بتشاور يمين. رايح يمين.');
+      pointFollowTimer = setTimeout(() => sendRobotCommand('CMD:FORWARD'), 1500);
+    } else if (dir === 'FORWARD') {
+      sendRobotCommand('CMD:FORWARD');
+      speakReply('إيدك بتشاور قدام. رايح قدام.');
+    } else {
+      speakReply('مش شايف إيدك بتشاور فين. شاور بوضوح قدام الكاميرا وقولي تاني.');
+    }
+  } catch (e) {
+    showVisionError(e);
+  }
+}
+
 // ================= الاتصال بالـ ESP32 =================
 function updateConnectionUI(connected) {
   state.isConnected = connected;
@@ -2891,6 +3006,7 @@ function sendRobotCommand(cmd) {
 }
 
 function emergencyStop() {
+  clearTimeout(pointFollowTimer);   // يلغي "يمشي قدام" اللي بعد ما يلف ناحية الإيد
   stopActiveAlarm();
   stopSpeaking();
   sendRobotCommand('CMD:STOP');
