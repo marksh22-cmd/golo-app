@@ -1105,7 +1105,7 @@ async function checkCreatorInCamera(force = false) {
     } else if (match && (force || Date.now() - state.lastCreatorGreeting > 30000)) {
       state.lastCreatorGreeting = Date.now();
       showExpr('happy');
-      sendRobotCommand('SERVO:WAVE');
+      sendRobotCommand('SERVO:NOD');   // رفع الإيدين وهو بيقول أهلاً
       speakReply(`أهلاً بك يا ${state.creatorReferenceName}! أنا جولو وتشرفت بوجودك.`);
     } else if (force) {
       showToast('الشخص أمام الكاميرا غير مطابق للصورة المرجعية');
@@ -1377,8 +1377,10 @@ const CMDS = [
   ['CMD:LEFT',     ['يسار', 'اليسار', 'لليسار', 'شمال', 'left']],
   ['CMD:BACKWARD', ['ارجع', 'رجوع', 'خلف', 'للخلف', 'الخلف', 'ورا', 'وراء', 'back', 'backward', 'reverse']],
   ['CMD:FORWARD',  ['تقدم', 'امام', 'للامام', 'الامام', 'قدام', 'امشي', 'تحرك', 'forward', 'go', 'move']],
-  // التحية: الكلام بيتكتب بالعربي، فـ hi بتيجي "هاي" و hello بتيجي "هالو"
-  ['SERVO:WAVE',   ['سلم', 'سلام', 'السلام', 'تحيه', 'لوح', 'هاي', 'هالو', 'هلو', 'اهلا', 'اهلين', 'مرحبا', 'wave', 'hello', 'hi', 'hey']],
+  // التحية (هاي / أهلاً): جولو يرفع الإيدين الاتنين ويرد بالسلام.
+  // الكلام بيتكتب بالعربي، فـ hi بتيجي "هاي" و hello بتيجي "هالو"
+  ['GREET',        ['هاي', 'هالو', 'هلو', 'اهلا', 'اهلين', 'مرحبا', 'سلام', 'السلام', 'hello', 'hi', 'hey']],
+  ['SERVO:WAVE',   ['سلم', 'تحيه', 'لوح', 'wave']],
   ['SERVO:NOD',    ['اومئ', 'وافق', 'هز', 'nod']],
   ['SERVO:CENTER', ['وسط', 'center']]
 ];
@@ -1978,7 +1980,7 @@ async function processUserInput(rawText, fromVoice) {
   if (state.waitingForName) {
     state.waitingForName = false;
     showExpr('happy');
-    sendRobotCommand('SERVO:WAVE');
+    sendRobotCommand('SERVO:NOD');   // رفع الإيدين وهو بيقول أهلاً
     const personName = rawText.replace(/^(اسمي|انا|أنا)\s+/i, '').trim();
     speakReply(personName
       ? `أهلاً يا ${personName}! تشرفت بمعرفتك. أنا جولو، صنعني وبرمجني جوفان ماركو.`
@@ -2144,6 +2146,12 @@ async function processUserInput(rawText, fromVoice) {
     }
     if (direct.startsWith('EXPR:')) {
       if (!state.angerLocked) showExpr(direct.slice(5));
+      return;
+    }
+    if (direct === 'GREET') {
+      showExpr('happy');
+      sendRobotCommand('SERVO:NOD');   // رفع الإيدين
+      speakReply(state.lang === 'ar' ? 'أهلاً! نورت.' : 'Hello!');
       return;
     }
     sendRobotCommand(direct);
@@ -3233,7 +3241,7 @@ let lastGreetTime = 0;
 function greetOnConnect() {
   if (Date.now() - lastGreetTime < 30000) return;
   lastGreetTime = Date.now();
-  sendRobotCommand('SERVO:WAVE');
+  sendRobotCommand('SERVO:NOD');   // رفع الإيدين وهو بيقول أهلاً
   showExpr('happy');
   speakReply(GREETING[state.lang]);
 }
