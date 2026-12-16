@@ -358,6 +358,12 @@ const state = {
   chatHistory: [],
   speakInterval: null,
   cameraStream: null,
+  soundAwarenessStream: null,
+  soundAwarenessAudioContext: null,
+  soundAwarenessAnalyser: null,
+  soundAwarenessFrame: null,
+  soundAwarenessCandidatePending: false,
+  soundCheckInPending: false,
   visionMemory: loadVisionMemory(),   // اللي جولو شافه بالكاميرا
   savedMemories: loadSavedMemories(),
   emotionalExpression: 'idle',
@@ -1657,12 +1663,14 @@ async function processUserInput(rawText, fromVoice) {
   const normText = norm(rawText);
   if (!normText) return;
   state.lastInteraction = Date.now();
+  const soundCheckInPending = state.soundCheckInPending;
 
   const awake = Date.now() < state.awakeUntil;
   const calledNow = hasWakeWord(normText);
   const commandText = stripWakeWord(normText);
 
   const specialStateCommand = isApology(commandText) ||
+    soundCheckInPending ||
     state.waitingForName ||
     (isSleepCommand(commandText) && state.sleepyMode === 'waiting') ||
     (isWakeCommand(commandText) && state.sleepyMode === 'deep');
@@ -1670,6 +1678,23 @@ async function processUserInput(rawText, fromVoice) {
   // تجاهل أي كلام بدون نداء (بصمت حتى لا يزعجك)
   if (fromVoice && state.requireWakeWord && !calledNow && !awake && !specialStateCommand) return;
 
+  if (soundCheckInPending) {
+    state.soundCheckInPending = false;
+    const saysWell = /(انا كويس|انا كويسه|انا بخير|انا تمام|مش تعبان|مش تعبانه|مش مريض|مش مريضه|الحمد لله|كويس|كويسه|بخير|تمام|i am fine|i'm fine|okay|ok)/.test(commandText);
+    const saysUnwell = /(تعبان|تعبانه|مريض|مريضه|مش كويس|مش بخير|بتوجع|وجع|unwell|sick|hurt)/.test(commandText) &&
+      !/(مش تعبان|مش تعبانه|مش مريض|مش مريضه|انا كويس|انا كويسه|انا بخير)/.test(commandText);
+    if (saysWell || saysUnwell) {
+      const reply = state.lang === 'ar'
+        ? (saysUnwell ? 'سلامتك. لو محتاج مساعدة، قولي أو كلم شخص قريب منك.' : 'الحمد لله، أنا موجود لو احتجت حاجة.')
+        : (saysUnwell ? 'I hope you feel better. Tell me if you need help, or contact someone nearby.' : 'I am glad you are okay. I am here if you need anything.');
+      state.chatHistory.push(
+        { role: 'user', content: rawText },
+        { role: 'assistant', content: reply }
+      );
+      speakReply(reply);
+      return;
+    }
+  }
   if (isApology(commandText)) {
     state.angerLocked = false;
     state.emotionalExpression = 'happy';
@@ -2118,6 +2143,140 @@ function repeatAnswer() {
 // ================= التعرف على الصوت (استماع مستمر) =================
 let recognition = null;
 
+const SOUND_AWARENESS_IDLE_MS = 10 * 1000;
+const SOUND_AWARENESS_RMS_THRESHOLD = 0.035;
+const SOUND_AWARENESS_REQUIRED_FRAMES = 3;
+const SOUND_AWARENESS_SPEECH_GRACE_MS = 1500;
+let soundAwarenessStartPromise = null;
+
+function stopSoundAwareness() {
+  if (state.soundAwarenessFrame !== null) cancelAnimationFrame(state.soundAwarenessFrame);
+  state.soundAwarenessFrame = null;
+  state.soundAwarenessCandidatePending = false;
+  if (state.soundAwarenessStream) {
+    state.soundAwarenessStream.getTracks().forEach(track => track.stop());
+    state.soundAwarenessStream = null;
+  }
+  state.soundAwarenessAnalyser = null;
+  const context = state.soundAwarenessAudioContext;
+  state.soundAwarenessAudioContext = null;
+  if (context && context.state !== 'closed') {
+    context.close().catch(error => appendLog('SOUND AWARENESS CLOSE ERROR: ' + error.message));
+  }
+}
+
+function monitorSoundAwareness() {
+  const analyser = state.soundAwarenessAnalyser;
+  if (!analyser) return;
+  const samples = new Float32Array(analyser.fftSize);
+  let loudFrames = 0;
+
+  const inspect = () => {
+    state.soundAwarenessFrame = null;
+    if (state.soundAwarenessAnalyser !== analyser) return;
+    if (!state.wantListening || document.hidden) {
+      stopSoundAwareness();
+      return;
+    }
+
+    analyser.getFloatTimeDomainData(samples);
+    const rms = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
+    const canCheckIn = !state.speaking &&
+      !state.sleepyMode &&
+      !state.angerLocked &&
+      !state.waitingForName &&
+      !state.soundCheckInPending &&
+      !state.soundAwarenessCandidatePending &&
+      Date.now() - state.lastInteraction >= SOUND_AWARENESS_IDLE_MS;
+
+    if (!canCheckIn || rms < SOUND_AWARENESS_RMS_THRESHOLD) {
+      loudFrames = 0;
+    } else {
+      loudFrames++;
+    }
+
+    if (loudFrames >= SOUND_AWARENESS_REQUIRED_FRAMES) {
+      loudFrames = 0;
+      state.soundAwarenessCandidatePending = true;
+      const interactionAtSound = state.lastInteraction;
+      setTimeout(() => {
+        state.soundAwarenessCandidatePending = false;
+        if (!state.wantListening ||
+            document.hidden ||
+            state.speaking ||
+            state.soundCheckInPending ||
+            state.lastInteraction !== interactionAtSound) return;
+
+        state.soundCheckInPending = true;
+        const question = state.lang === 'ar'
+          ? 'سمعت صوتًا. هل أنت بخير؟'
+          : 'I heard a sound. Are you okay?';
+        state.chatHistory.push({ role: 'assistant', content: question });
+        showExpr('surprised');
+        speakReply(question);
+      }, SOUND_AWARENESS_SPEECH_GRACE_MS);
+    }
+
+    state.soundAwarenessFrame = requestAnimationFrame(inspect);
+  };
+
+  state.soundAwarenessFrame = requestAnimationFrame(inspect);
+}
+
+async function startSoundAwareness() {
+  if (!state.wantListening || document.hidden) return;
+  if (state.soundAwarenessStream?.getAudioTracks().some(track => track.readyState === 'live')) return;
+  if (soundAwarenessStartPromise) return soundAwarenessStartPromise;
+
+  soundAwarenessStartPromise = (async () => {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!navigator.mediaDevices?.getUserMedia || !AudioContextConstructor) {
+      showToast('رصد الصوت غير مدعوم في هذا المتصفح');
+      return;
+    }
+
+    let audioContext = null;
+    let stream = null;
+    try {
+      audioContext = new AudioContextConstructor();
+      await audioContext.resume();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (!state.wantListening || document.hidden) {
+        stream.getTracks().forEach(track => track.stop());
+        await audioContext.close();
+        return;
+      }
+
+      const source = audioContext.createMediaStreamSource(stream);
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+      state.soundAwarenessStream = stream;
+      state.soundAwarenessAudioContext = audioContext;
+      state.soundAwarenessAnalyser = analyser;
+      state.lastInteraction = Date.now();
+      monitorSoundAwareness();
+    } catch (error) {
+      if (stream) stream.getTracks().forEach(track => track.stop());
+      if (audioContext && audioContext.state !== 'closed') {
+        await audioContext.close().catch(closeError => appendLog('SOUND AWARENESS CLOSE ERROR: ' + closeError.message));
+      }
+      appendLog('SOUND AWARENESS ERROR: ' + error.name + ': ' + error.message);
+      showToast('تعذر بدء رصد الصوت: ' + error.message);
+    }
+  })();
+
+  try {
+    await soundAwarenessStartPromise;
+  } finally {
+    soundAwarenessStartPromise = null;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopSoundAwareness();
+  else if (state.wantListening) startSoundAwareness();
+});
 function initSpeechRecognition() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
@@ -2153,6 +2312,8 @@ function initSpeechRecognition() {
   recognition.onerror = (e) => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       state.wantListening = false;
+      state.soundCheckInPending = false;
+      stopSoundAwareness();
       showToast('اسمح للمتصفح باستخدام المايك');
     }
   };
@@ -2183,9 +2344,13 @@ function toggleListening() {
   state.wantListening = !state.wantListening;
   if (state.wantListening) {
     prepareAlarmAudio();
+    state.lastInteraction = Date.now();
+    startSoundAwareness();
     try { recognition.start(); } catch (e) {}
-    showToast('الاستماع شغّال. نادِ: جولو');
+    showToast('الاستماع ورصد الصوت المحلي شغّالان. نادِ: جولو');
   } else {
+    state.soundCheckInPending = false;
+    stopSoundAwareness();
     try { recognition.stop(); } catch (e) {}
     $('micBtn').classList.remove('mic-on');
     if (!state.keepSubtitle) $('subtitleText').textContent = i18n[state.lang].idle;
