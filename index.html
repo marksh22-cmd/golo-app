@@ -126,6 +126,7 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
   <div class="flex items-center justify-center gap-3 w-full max-w-md">
     <button onclick="emergencyStop()" class="w-12 h-12 rounded-full bg-rose-950/70 border border-rose-700/60 text-rose-400 text-xl">■</button>
     <button onclick="captureAndAnalyzeVision()" class="w-12 h-12 rounded-full bg-zinc-900 border border-zinc-800 text-amber-400 text-xl">📷</button>
+    <button id="flipCamBtn" onclick="flipCamera()" aria-label="قلب الكاميرا" title="قلب الكاميرا (أمامية / خلفية)" class="w-12 h-12 rounded-full bg-zinc-900 border border-zinc-800 text-sky-300 text-xl">🔄</button>
     <button id="micBtn" onclick="toggleListening()" class="w-16 h-16 rounded-full bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center text-3xl shadow-[0_0_25px_rgba(0,240,255,0.45)]">🎤</button>
     <button onclick="toggleQuickText()" class="w-12 h-12 rounded-full bg-zinc-900 border border-zinc-800 text-cyan-400 text-xl">💬</button>
   </div>
@@ -422,6 +423,7 @@ const state = {
   lastCreatorGreeting: 0,
   referenceCheckRunning: false,
   alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true',
+  cameraFacing: localStorage.getItem('golo_camera_facing') || 'user',   // 'user' = الأمامية، 'environment' = الخلفية
   alarms: loadAlarms(),
   reminders: loadReminders(),
   reminderTimer: null,
@@ -2598,18 +2600,25 @@ async function ensureCamera() {
     state.cameraStream = null;
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('الكاميرا غير مدعومة'); return null; }
+  // الكاميرا اللي اخترتها بزرار 🔄 (الأمامية من الأول)، ولو مش متاحة التانية
+  const facing = state.cameraFacing;
+  const other = facing === 'user' ? 'environment' : 'user';
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
   const attempts = [
-    // الكاميرا الأمامية الأول (اللي في ناحية الشاشة)، ولو مش متاحة الخلفية
-    { video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
-    { video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+    { video: { facingMode: { exact: facing }, ...size }, audio: false },   // بالظبط الكاميرا دي
+    { video: { facingMode: { ideal: facing }, ...size }, audio: false },
+    { video: { facingMode: other, ...size }, audio: false },
     { video: true, audio: false }
   ];
   let lastError = null;
   for (const constraints of attempts) {
     try {
       state.cameraStream = await navigator.mediaDevices.getUserMedia(constraints);
+      // بعض الموبايلات بتتجاهل الطلب وتفتح التانية: ندوّر على الكاميرا الصح باسمها
+      if (activeCameraFacing() !== facing) await switchToCameraByLabel(facing);
       video.srcObject = state.cameraStream;
       await video.play();
+      appendLog('CAMERA: ' + cameraLabel());
       return video;
     } catch (err) {
       lastError = err;
@@ -2621,6 +2630,53 @@ async function ensureCamera() {
     ? 'اسمح للمتصفح باستخدام الكاميرا لالتقاط الصورة'
     : 'تعذر تشغيل الكاميرا: ' + (lastError ? lastError.message : 'خطأ غير معروف'));
   return null;
+}
+
+// ================= قلب الكاميرا (أمامية / خلفية) =================
+// الكاميرا اللي شغالة فعلاً: 'user' أو 'environment' أو '' لو الموبايل ما قالش
+function activeCameraFacing() {
+  const track = state.cameraStream && state.cameraStream.getVideoTracks()[0];
+  if (!track) return '';
+  const settings = track.getSettings ? track.getSettings() : {};
+  if (settings.facingMode) return settings.facingMode;
+  const label = (track.label || '').toLowerCase();
+  if (/front|user|selfie|أمامي/.test(label)) return 'user';
+  if (/back|rear|environment|خلفي/.test(label)) return 'environment';
+  return '';
+}
+
+// لو الموبايل فتح الكاميرا الغلط: ندوّر في قايمة الكاميرات على اللي اسمها أمامية أو خلفية
+async function switchToCameraByLabel(facing) {
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const wanted = facing === 'user' ? /front|user|selfie/i : /back|rear|environment/i;
+    const cam = cams.find(d => wanted.test(d.label));
+    if (!cam) return;
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cam.deviceId } }, audio: false });
+    state.cameraStream.getTracks().forEach(t => t.stop());
+    state.cameraStream = stream;
+  } catch (e) {
+    appendLog('CAMERA LABEL SWITCH FAILED: ' + e.message);
+  }
+}
+
+function cameraLabel() {
+  const actual = activeCameraFacing() || state.cameraFacing;
+  return actual === 'user' ? 'الكاميرا الأمامية' : 'الكاميرا الخلفية';
+}
+
+async function flipCamera() {
+  state.cameraFacing = state.cameraFacing === 'user' ? 'environment' : 'user';
+  try { localStorage.setItem('golo_camera_facing', state.cameraFacing); } catch (e) {}
+  if (state.cameraStream) {   // نقفل الكاميرا القديمة عشان التانية تفتح
+    state.cameraStream.getTracks().forEach(t => t.stop());
+    state.cameraStream = null;
+  }
+  // نفتح الفيديو كام ثانية عشان تشوف بعينك أنهي كاميرا اشتغلت
+  const shown = await enableLiveCameraPreview();
+  if (!shown) return;
+  showToast(cameraLabel());
+  if (!state.alwaysLiveCamera) setTimeout(() => $('liveCameraPreview').classList.remove('open'), 4000);
 }
 
 function saveLatestPhotoLocally(blob, filename) {
