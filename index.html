@@ -428,6 +428,8 @@ const state = {
   referenceCheckRunning: false,
   alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true',
   cameraFacing: localStorage.getItem('golo_camera_facing') || 'user',   // 'user' = الأمامية، 'environment' = الخلفية
+  movingUntil: 0,     // الروبوت بيتحرك لحد الوقت ده تقريباً (عشان نراقب الكاميرا)
+  darkFrames: 0,      // كام صورة سودا ورا بعض وهو ماشي
   showSubtitles: localStorage.getItem('golo_show_subtitles') === 'true',   // الكلام المكتوب على الشاشة (مخفي من الأول)
   proactiveTalk: localStorage.getItem('golo_proactive_talk') !== 'false',   // جولو يفتح كلام لوحده (شغال من الأول)
   proactiveTurn: 'vision',     // الدور الجاي: 'vision' (سؤال عن الصورة) أو 'history' (موضوع من الكلام اللي فات)
@@ -483,6 +485,7 @@ window.addEventListener('DOMContentLoaded', () => {
   initSpeechRecognition();
   startSleepMonitor();
   startCameraAwareness();
+  startDarkStopGuard();
   startProactiveTalk();
   if (state.alwaysLiveCamera) enableLiveCameraPreview();
   updateCreatorReferenceStatus();
@@ -1126,6 +1129,48 @@ async function testCreatorRecognition() {
   state.lastCreatorCheck = 0;
   showExpr('thinking');
   await checkCreatorInCamera(true);
+}
+
+// ================= الكاميرا شافت سواد وهو ماشي = يقف =================
+// وهو بيتحرك: نبص في الكاميرا 4 مرات في الثانية. لو صورتين ورا بعض سودا تقريباً
+// (حاجة لازقة في الكاميرا أو قريبة قوي قدامها، أو حد غطاها) الروبوت يقف على طول.
+const DARK_GUARD_STRAIGHT_MS = 9000;   // قدام/ورا: بصّة الراس + 5 ثواني مشي
+const DARK_GUARD_TURN_MS = 1800;       // اللفة: 1.2 ثانية
+const DARK_GUARD_MEAN = 28;            // متوسط الإضاءة أقل من كده = غامق
+const DARK_GUARD_RATIO = 0.8;          // و80% من الصورة سودا
+let darkGuardCanvas = null;
+
+// بتتنادى مع كل أمر للروبوت: تحسب هو هيتحرك لحد إمتى وتتأكد إن الكاميرا شغالة
+function noteMotionForDarkGuard(cmd) {
+  if (cmd === 'CMD:STOP') { state.movingUntil = 0; return; }
+  if (!['CMD:FORWARD', 'CMD:BACKWARD', 'CMD:LEFT', 'CMD:RIGHT'].includes(cmd)) return;
+  const straight = cmd === 'CMD:FORWARD' || cmd === 'CMD:BACKWARD';
+  state.movingUntil = Date.now() + (straight ? DARK_GUARD_STRAIGHT_MS : DARK_GUARD_TURN_MS);
+  state.darkFrames = 0;
+  if (!state.cameraStream) ensureCamera();   // الكاميرا لازم تبقى شغالة عشان تشوف قدامها
+}
+
+function startDarkStopGuard() {
+  setInterval(() => {
+    if (!state.movingUntil || Date.now() > state.movingUntil) return;
+    const video = $('cameraVideo');
+    if (!state.cameraStream || video.readyState < 2 || video.currentTime < 0.8) return;   // الكاميرا لسه بتفتح
+    if (!darkGuardCanvas) darkGuardCanvas = document.createElement('canvas');
+    darkGuardCanvas.width = 64; darkGuardCanvas.height = 48;
+    darkGuardCanvas.getContext('2d').drawImage(video, 0, 0, 64, 48);
+    const stats = cameraFrameStats(darkGuardCanvas);
+    const black = stats.mean < DARK_GUARD_MEAN && stats.darkRatio > DARK_GUARD_RATIO;
+    state.darkFrames = black ? state.darkFrames + 1 : 0;
+    if (state.darkFrames < 2) return;
+
+    state.darkFrames = 0;
+    state.movingUntil = 0;
+    clearTimeout(pointFollowTimer);   // يلغي "يمشي قدام" اللي بعد اللفة
+    sendRobotCommand('CMD:STOP');
+    appendLog('DARK STOP: camera is black while moving (light ' + Math.round(stats.mean) + ')');
+    if (!state.angerLocked) showExpr('surprised');
+    speakReply(state.lang === 'ar' ? 'الكاميرا مش شايفة حاجة، وقفت.' : 'My camera sees only black, so I stopped.');
+  }, 250);
 }
 
 function startCameraAwareness() {
@@ -3227,6 +3272,7 @@ function sendRobotCommand(cmd) {
   else if (['CMD:FORWARD', 'CMD:BACKWARD', 'CMD:LEFT', 'CMD:RIGHT'].includes(cmd)) {
     state.commandedMotion = 'movement commanded; not sensor-confirmed';
   }
+  if (typeof noteMotionForDarkGuard === 'function') noteMotionForDarkGuard(cmd);   // يراقب الكاميرا وهو ماشي
   recordAwarenessEvent('robot_command', cmd);
   const badge = $('lastCmdBadge');
   badge.textContent = cmd;
