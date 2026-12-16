@@ -85,6 +85,8 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
   .subtitle-box{margin-top:4px;min-height:36px}
   footer{padding-top:2px!important;padding-bottom:8px!important}
 }
+/* الكلام المكتوب تحت الوش: مخفي، ويرجع من الإعدادات */
+body.hide-subtitles .subtitle-box{visibility:hidden}
 </style>
 </head>
 <body>
@@ -203,6 +205,7 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
         <label class="block font-semibold text-cyan-400">6. مشاهد العرض الذكي</label>
         <div class="grid grid-cols-2 gap-2 text-xs">
           <button id="alwaysLiveCameraBtn" onclick="toggleAlwaysLiveCamera()" class="py-2 rounded-lg bg-emerald-900/70 border border-emerald-700 text-emerald-200">📹 الكاميرا لايف دائمًا: تشغيل</button>
+          <button id="subtitlesBtn" onclick="toggleSubtitles()" class="py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300">📝 الكلام على الشاشة: مخفي</button>
           <button id="proactiveTalkBtn" onclick="toggleProactiveTalk()" class="py-2 rounded-lg bg-emerald-900/70 border border-emerald-700 text-emerald-200">💬 جولو يفتح كلام كل 5 دقايق: تشغيل</button>
           <button onclick="startPersonWelcome()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">تعرّف على شخص وادعوه</button>
           <button onclick="toggleLiveCamera()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">تشغيل فيديو الكاميرا</button>
@@ -425,6 +428,7 @@ const state = {
   referenceCheckRunning: false,
   alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true',
   cameraFacing: localStorage.getItem('golo_camera_facing') || 'user',   // 'user' = الأمامية، 'environment' = الخلفية
+  showSubtitles: localStorage.getItem('golo_show_subtitles') === 'true',   // الكلام المكتوب على الشاشة (مخفي من الأول)
   proactiveTalk: localStorage.getItem('golo_proactive_talk') !== 'false',   // جولو يفتح كلام لوحده (شغال من الأول)
   proactiveTurn: 'vision',     // الدور الجاي: 'vision' (سؤال عن الصورة) أو 'history' (موضوع من الكلام اللي فات)
   proactiveBusy: false,
@@ -484,6 +488,7 @@ window.addEventListener('DOMContentLoaded', () => {
   updateCreatorReferenceStatus();
   updateAlwaysLiveCameraButton();
   updateProactiveTalkButton();
+  applySubtitles();
   renderSavedMemories();
   renderAwarenessMemory();
   populateAlarmWheels();
@@ -2074,6 +2079,13 @@ async function processUserInput(rawText, fromVoice) {
     return;
   }
 
+  // "روح يمين" / "امشي شمال": يلف وبعدين يمشي في الاتجاه ده
+  const goSide = parseGoToSide(commandText);
+  if (goSide) {
+    goToSide(goSide);
+    return;
+  }
+
   const direct = parseDirectCommand(commandText);
   if (direct) {
     if (direct === 'VISION') {
@@ -2909,6 +2921,45 @@ async function analyzeMedicine() {
   } catch (e) {
     showVisionError(e);
   }
+}
+
+// ================= الكلام المكتوب على الشاشة =================
+function applySubtitles() {
+  document.body.classList.toggle('hide-subtitles', !state.showSubtitles);
+  const button = $('subtitlesBtn');
+  if (!button) return;
+  button.textContent = state.showSubtitles ? '📝 الكلام على الشاشة: ظاهر' : '📝 الكلام على الشاشة: مخفي';
+  button.className = state.showSubtitles
+    ? 'py-2 rounded-lg bg-emerald-900/70 border border-emerald-700 text-emerald-200'
+    : 'py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300';
+}
+
+function toggleSubtitles() {
+  state.showSubtitles = !state.showSubtitles;
+  try { localStorage.setItem('golo_show_subtitles', state.showSubtitles ? 'true' : 'false'); } catch (e) {}
+  applySubtitles();
+}
+
+// ================= "روح يمين" / "امشي شمال" =================
+// كلمة حركة + اتجاه: يلف ناحية الاتجاه، وبعدين يمشي قدام فيه.
+// ("يمين" لوحدها أو "لف يمين" = يلف بس زي الأول)
+function parseGoToSide(t) {
+  const GO = ['روح', 'امشي', 'اتحرك', 'تحرك', 'خش', 'اتجه', 'اطلع', 'go', 'move', 'walk', 'head'];
+  const RIGHT = ['يمين', 'اليمين', 'لليمين', 'right'];
+  const LEFT = ['يسار', 'اليسار', 'لليسار', 'شمال', 'الشمال', 'للشمال', 'left'];
+  const words = t.split(' ').filter(Boolean).map(w => (w.length > 3 && w.startsWith('و')) ? w.slice(1) : w);  // "وامشي" = "امشي"
+  if (!words.some(w => GO.includes(w))) return null;
+  if (words.some(w => RIGHT.includes(w))) return 'RIGHT';
+  if (words.some(w => LEFT.includes(w))) return 'LEFT';
+  return null;
+}
+
+function goToSide(side) {
+  clearTimeout(pointFollowTimer);
+  const ar = state.lang === 'ar';
+  sendRobotCommand(side === 'RIGHT' ? 'CMD:RIGHT' : 'CMD:LEFT');      // يلف (والراس تبص ناحيته)
+  speakReply(side === 'RIGHT' ? (ar ? 'رايح يمين.' : 'Going right.') : (ar ? 'رايح شمال.' : 'Going left.'));
+  pointFollowTimer = setTimeout(() => sendRobotCommand('CMD:FORWARD'), 1500);   // وبعدين يمشي قدام في الاتجاه ده
 }
 
 // ================= جولو يفتح كلام لوحده كل 5 دقايق =================
