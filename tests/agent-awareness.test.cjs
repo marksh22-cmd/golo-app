@@ -148,3 +148,53 @@ test('explicit movement still requires an active Bluetooth connection', async ()
   await harness.context.askAI('Move right.');
   assert.deepEqual(harness.commands, ['CMD:RIGHT']);
 });
+
+test('robot commands update awareness state without breaking the command log', () => {
+  const commandStart = html.indexOf('function sendRobotCommand(cmd) {');
+  const commandEnd = html.indexOf('\nfunction emergencyStop()', commandStart);
+  const logStart = html.indexOf('function appendLog(line) {');
+  const logEnd = html.indexOf('\nfunction clearLog()', logStart);
+  if ([commandStart, commandEnd, logStart, logEnd].some(index => index < 0)) {
+    throw new Error('Could not locate robot command and logging functions');
+  }
+
+  const events = [];
+  const logBox = {
+    children: [],
+    scrollHeight: 0,
+    appendChild(entry) { this.children.push(entry); },
+    removeChild(entry) { this.children.splice(this.children.indexOf(entry), 1); }
+  };
+  const elements = {
+    lastCmdBadge: { textContent: '', classList: { remove() {} } },
+    commandLogBox: logBox
+  };
+  const context = {
+    state: {
+      commandsRun: 0,
+      lastCommand: '',
+      lastCommandAt: 0,
+      commandedMotion: 'unknown',
+      isConnected: false,
+      lang: 'en'
+    },
+    Date,
+    document: { createElement: () => ({ textContent: '' }) },
+    MAX_LOG_LINES: 40,
+    i18n: { en: { notConnected: 'Not connected' } },
+    $(id) { return elements[id]; },
+    recordAwarenessEvent(...event) { events.push(event); },
+    bleWrite() {},
+    showToast() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(`${html.slice(commandStart, commandEnd)}\n${html.slice(logStart, logEnd)}`, context);
+
+  assert.doesNotThrow(() => context.appendLog('test'));
+  context.sendRobotCommand('CMD:LEFT');
+
+  assert.equal(context.state.lastCommand, 'CMD:LEFT');
+  assert.equal(context.state.commandedMotion, 'movement commanded; not sensor-confirmed');
+  assert.deepEqual(events, [['robot_command', 'CMD:LEFT']]);
+  assert.match(logBox.children.at(-1).textContent, /TX: CMD:LEFT/);
+});

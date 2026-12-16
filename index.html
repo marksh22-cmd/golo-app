@@ -653,9 +653,10 @@ const stripRe = new RegExp(`(يا\\s*)?(${WAKE_WORDS})`, 'gi');
 const hasWakeWord = t => wakeRe.test(t);
 const stripWakeWord = t => t.replace(stripRe, ' ').replace(/\s+/g, ' ').trim();
 const isPhotoCaptureCommand = text =>
-  (/(صورنا|صور لنا|صورلي|صور لي)/.test(text) ||
-    (/(صور|خد|خدي|خدلي|خذ|خذي|خذلي|هات|هاتلي|التقط|لقط|take|capture)/.test(text) &&
-      /(صوره|تصوير|كاميرا|photo|picture)/.test(text)));
+  (/(صورنا|صور\s*لنا|صور\s*لي|صورلي|صوره\s*لي|خد\s*لي\s*صوره|خذ\s*لي\s*صوره|خد\s*صوره|خذ\s*صوره|التقط\s*لي\s*صوره|التقط\s*صوره)/.test(text) ||
+    (/(صور|صوره|تصوير|كاميرا|photo|picture)/.test(text) &&
+      /(خد|خدي|خذ|خذي|خدلي|خذلي|هات|هاتلي|التقط|لقط|take|capture|snap|shoot)/.test(text)) ||
+    /take\s+(a\s+|me\s+a\s+)?(photo|picture)|capture\s+(a\s+|me\s+a\s+)?(photo|picture)|snap\s+a\s+(photo|picture)/.test(text));
 
 // التعبيرات تتغير تلقائياً حسب نبرة كلام المستخدم
 function detectEmotion(text) {
@@ -886,7 +887,6 @@ function findSavedMemory(question) {
   return bestScore > 0 ? best : null;
 }
 
-function cameraFrameStats(canvas) {
 function getUnreviewedAwarenessEvents() {
   const reviewedThrough = state.awarenessSummaries.reduce(
     (latest, summary) => Math.max(latest, Number(summary.throughId) || 0),
@@ -1040,6 +1040,7 @@ function clearAwarenessMemory() {
   showToast('تم مسح ذاكرة جولو المحلية');
 }
 
+function cameraFrameStats(canvas) {
   const ctx = canvas.getContext('2d');
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   let sum = 0;
@@ -1370,6 +1371,7 @@ const HOW_GOLO_WORKS = {
 شكرًا لإصغائكم.`,
   en: 'Golo uses a phone, an ESP32, and an Arduino. The phone shows the app and handles speech, the ESP32 processes requests, and the Arduino controls the movement.'
 };
+
 const GREETING = {
   ar: 'أهلاً! ' + ABOUT_GOLO.ar,
   en: 'Hello! ' + ABOUT_GOLO.en
@@ -1772,9 +1774,9 @@ async function addReminder(reminder) {
   state.reminders.push(reminder);
   state.reminders = state.reminders.filter(r => r && r.dueAt > Date.now() - 86400000);
   saveReminders();
+  recordAwarenessEvent('reminder', `${reminder.message} — ${formatReminderTime(reminder.dueAt)}`);
   await requestReminderPermission();
   scheduleReminderCheck();
-  recordAwarenessEvent('reminder', `${reminder.message} — ${formatReminderTime(reminder.dueAt)}`);
   appendLog('REMINDER SET: ' + formatReminderTime(reminder.dueAt) + ' - ' + reminder.message);
   speakReply(state.lang === 'ar'
     ? `حاضر، هفكرك في ${formatReminderTime(reminder.dueAt)} بخصوص ${reminder.message}`
@@ -1824,9 +1826,9 @@ function fireReminder(reminder) {
   if (reminder.fired) return;
   reminder.fired = true;
   saveReminders();
+  recordAwarenessEvent('reminder_due', reminder.message);
   showExpr('surprised');
   const text = `تذكير: ${reminder.message}`;
-  recordAwarenessEvent('reminder_due', reminder.message);
   speakReply(text);
   if ('Notification' in window && Notification.permission === 'granted') {
     try {
@@ -1875,6 +1877,7 @@ async function processUserInput(rawText, fromVoice) {
   const commandText = stripWakeWord(normText);
 
   const specialStateCommand = isApology(commandText) ||
+    isPhotoCaptureCommand(commandText) ||
     proactiveCheckInPending ||
     state.waitingForName ||
     (isSleepCommand(commandText) && state.sleepyMode === 'waiting') ||
@@ -1895,6 +1898,7 @@ async function processUserInput(rawText, fromVoice) {
       return;
     }
   }
+
   if (isApology(commandText)) {
     state.angerLocked = false;
     state.emotionalExpression = 'happy';
@@ -1977,11 +1981,11 @@ async function processUserInput(rawText, fromVoice) {
     requestAlarmPermission();
     scheduleAlarmCheck();
     appendLog('ALARM SET BY VOICE: ' + formatAlarmTime(voiceAlarm.dueAt) + ' - ' + voiceAlarm.label);
+    recordAwarenessEvent('reminder', `${voiceAlarm.label} — ${formatAlarmTime(voiceAlarm.dueAt)}`);
     speakReply(`تم ضبط المنبه صوتيًا في ${formatAlarmTime(voiceAlarm.dueAt)}، اسم المنبه ${voiceAlarm.label}`);
     return;
   }
 
-    recordAwarenessEvent('reminder', `${voiceAlarm.label} — ${formatAlarmTime(voiceAlarm.dueAt)}`);
   if (isInsult(commandText)) {
     state.angerLocked = true;
     showExpr('angry');
@@ -2097,10 +2101,6 @@ async function callGroq(messages, model = GROQ_CHAT_MODEL) {
   return (data.choices?.[0]?.message?.content || '').trim();
 }
 
-async function askAI(userText) {
-  if (state.angerLocked) setExpression('angry');
-  else setExpression('thinking');
-  $('subtitleText').textContent = i18n[state.lang].thinking;
 const CONTEXTUAL_CHECKIN_MIN_MS = 60 * 1000;
 const CONTEXTUAL_CHECKIN_MAX_MS = 5 * 60 * 1000;
 const CONTEXTUAL_CHECKIN_COOLDOWN_MS = 5 * 60 * 1000;
@@ -2189,16 +2189,20 @@ function getAgentContext() {
   }, null, 2);
 }
 
+async function askAI(userText) {
+  if (state.angerLocked) setExpression('angry');
+  else setExpression('thinking');
+  $('subtitleText').textContent = i18n[state.lang].thinking;
 
   // اللي جولو شافه بالكاميرا قبل كده: بيتحط في الـ prompt عشان يفتكره
   const seen = state.visionMemory.length
     ? '\nThings you saw through your camera earlier (this is your own memory; use it when the user asks about what you saw):\n' + state.visionMemory.map(m => `- (${m.time}) ${m.text}`).join('\n')
     : '';
+  const agentContext = getAgentContext();
 
   const systemPrompt = `Your name is Golo (جولو / غولو). Your creator is Jovan Marko (جوفان ماركو).
 Answer in ${state.lang === 'ar' ? 'Arabic' : 'English'}, friendly and simple.
 Use clear Egyptian colloquial Arabic in every Arabic answer. Speak like an adult Egyptian, naturally and respectfully, without childish expressions or phrases.
-  const agentContext = getAgentContext();
 Keep a consistent, slightly poetic presentation voice: use short vivid phrases, speak with pride and warmth, and make identity, creator Jovan Marko, and Golo's abilities central when introducing Golo.
 Match the length of your answer to the request: for a simple or casual question, reply in one short sentence; for a request to explain a topic (like a science lesson), give a complete, well-organized explanation as long as needed.
 Do not use emojis or markdown.
@@ -2253,13 +2257,13 @@ Only when the conversation gives a clear, meaningful reason for a later follow-u
     const replyEmotion = detectEmotion(clean);
     if (!state.angerLocked && replyEmotion !== 'idle') showExpr(replyEmotion);
     speakReply(clean || (state.lang === 'ar' ? 'لم أفهم، أعد من فضلك.' : 'I did not get that, please repeat.'));
+    if (checkInTag && checkInDelay >= 60 && checkInDelay <= 300 && checkInQuestion) {
+      scheduleContextualFollowUp(checkInDelay, checkInQuestion);
+    }
   } catch (err) {
     if (state.chatHistory.at(-1)?.role === 'user') state.chatHistory.pop();
     setExpression('confused');
     $('subtitleText').textContent = 'خطأ: ' + err.message;
-    if (checkInTag && checkInDelay >= 60 && checkInDelay <= 300 && checkInQuestion) {
-      scheduleContextualFollowUp(checkInDelay, checkInQuestion);
-    }
     setTimeout(() => { if (state.expression === 'confused') goIdle(); }, 3500);
   }
 }
@@ -2489,11 +2493,15 @@ function initSpeechRecognition() {
   recognition.onresult = (event) => {
     for (let i = event.resultIndex; i < event.results.length; i++) {
       if (!event.results[i].isFinal) continue;
-      // نجرب البدائل: لو أي بديل فيه كلمة النداء نستخدمه
+      // نجرب البدائل عشان متعرفش كلمة النداء أو صيغة أمر الصورة
       let best = event.results[i][0].transcript;
       for (let a = 0; a < event.results[i].length; a++) {
         const alt = event.results[i][a].transcript;
-        if (hasWakeWord(norm(alt))) { best = alt; break; }
+        const altNorm = norm(alt);
+        if (hasWakeWord(altNorm) && (a === 0 || isPhotoCaptureCommand(stripWakeWord(altNorm)))) {
+          best = alt;
+        }
+        if (isPhotoCaptureCommand(stripWakeWord(altNorm))) { best = alt; break; }
       }
       if (isPhotoCaptureCommand(stripWakeWord(norm(best)))) {
         appendLog('PHOTO VOICE COMMAND HEARD: ' + best);
@@ -2567,22 +2575,40 @@ function handleTextSubmit(e) {
 // ================= الكاميرا =================
 async function ensureCamera() {
   const video = $('cameraVideo');
-  if (state.cameraStream) return video;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('الكاميرا غير مدعومة'); return null; }
-  try {
-    state.cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
-    });
-    video.srcObject = state.cameraStream;
-    await video.play();
-    return video;
-  } catch (err) {
-    appendLog('CAMERA ERROR: ' + err.name + ': ' + err.message);
-    showToast(err.name === 'NotAllowedError'
-      ? 'اسمح للمتصفح باستخدام الكاميرا لالتقاط الصورة'
-      : 'تعذر تشغيل الكاميرا: ' + err.message);
-    return null;
+  if (state.cameraStream) {
+    const activeTrack = state.cameraStream.getVideoTracks().find(track => track.readyState === 'live');
+    if (activeTrack) {
+      if (video.readyState < 2) {
+        try { await video.play(); } catch (e) {}
+      }
+      return video;
+    }
+    state.cameraStream.getTracks().forEach(track => track.stop());
+    state.cameraStream = null;
   }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('الكاميرا غير مدعومة'); return null; }
+  const attempts = [
+    { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+    { video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+    { video: true, audio: false }
+  ];
+  let lastError = null;
+  for (const constraints of attempts) {
+    try {
+      state.cameraStream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = state.cameraStream;
+      await video.play();
+      return video;
+    } catch (err) {
+      lastError = err;
+      appendLog('CAMERA RETRY: ' + err.name + ': ' + err.message);
+    }
+  }
+  appendLog('CAMERA ERROR: ' + (lastError ? lastError.name + ': ' + lastError.message : 'unknown'));
+  showToast(lastError && lastError.name === 'NotAllowedError'
+    ? 'اسمح للمتصفح باستخدام الكاميرا لالتقاط الصورة'
+    : 'تعذر تشغيل الكاميرا: ' + (lastError ? lastError.message : 'خطأ غير معروف'));
+  return null;
 }
 
 function saveLatestPhotoLocally(blob, filename) {
@@ -2706,9 +2732,11 @@ async function captureAndSavePhoto() {
 
 // يحفظ اللي جولو شافه (آخر MAX_VISION_MEMORY حاجات) على الموبايل
 function saveVisionMemory(text) {
-  state.visionMemory.push({ time: new Date().toLocaleString('en-GB', { hour12: false }), text });
+  const time = Date.now();
+  state.visionMemory.push({ time: new Date(time).toLocaleString('en-GB', { hour12: false }), text });
   state.visionMemory = state.visionMemory.slice(-MAX_VISION_MEMORY);
   try { localStorage.setItem('golo_vision_memory', JSON.stringify(state.visionMemory)); } catch (e) {}
+  recordAwarenessEvent('vision', text);
 }
 
 // request = طلبك من الصورة (فاضي لو ضغطت زرار الكاميرا)
@@ -2745,7 +2773,6 @@ async function captureAndAnalyzeVision(request = '') {
     ], GROQ_VISION_MODEL);
     if (reply) saveVisionMemory(reply);   // جولو يفتكر اللي شافه
     speakReply(reply || 'لم أستطع تمييز المشهد.');
-  recordAwarenessEvent('vision', text);
   } catch (e) {
     setExpression('confused');
     $('subtitleText').textContent = 'خطأ: ' + e.message;
@@ -2756,6 +2783,7 @@ async function captureAndAnalyzeVision(request = '') {
 // ================= الاتصال بالـ ESP32 =================
 function updateConnectionUI(connected) {
   state.isConnected = connected;
+  if (!connected) state.commandedMotion = 'unknown';
   $('hwDot').className = 'w-2.5 h-2.5 rounded-full ' + (connected ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-rose-500 shadow-[0_0_8px_#f43f5e]');
   $('hwStatusText').textContent = connected ? i18n[state.lang].connected : i18n[state.lang].disconnected;
 }
@@ -2783,7 +2811,6 @@ async function connectBluetooth() {
     if (state.bleDevice && state.bleDevice !== device) {
       state.bleDevice.removeEventListener('gattserverdisconnected', onBleDisconnected);
       if (state.bleDevice.gatt.connected) state.bleDevice.gatt.disconnect();
-  if (!connected) state.commandedMotion = 'unknown';
     }
     state.bleDevice = device;
     device.addEventListener('gattserverdisconnected', onBleDisconnected);
@@ -2845,6 +2872,13 @@ function bleWrite(text) {
 
 function sendRobotCommand(cmd) {
   state.commandsRun++;
+  state.lastCommand = cmd;
+  state.lastCommandAt = Date.now();
+  if (cmd === 'CMD:STOP') state.commandedMotion = 'stopped';
+  else if (['CMD:FORWARD', 'CMD:BACKWARD', 'CMD:LEFT', 'CMD:RIGHT'].includes(cmd)) {
+    state.commandedMotion = 'movement commanded; not sensor-confirmed';
+  }
+  recordAwarenessEvent('robot_command', cmd);
   const badge = $('lastCmdBadge');
   badge.textContent = cmd;
   badge.classList.remove('hidden');
@@ -2872,13 +2906,6 @@ function appendLog(line) {
   box.appendChild(div);
   while (box.children.length > MAX_LOG_LINES) box.removeChild(box.firstChild);
   box.scrollTop = box.scrollHeight;
-  state.lastCommand = cmd;
-  state.lastCommandAt = Date.now();
-  if (cmd === 'CMD:STOP') state.commandedMotion = 'stopped';
-  else if (['CMD:FORWARD', 'CMD:BACKWARD', 'CMD:LEFT', 'CMD:RIGHT'].includes(cmd)) {
-    state.commandedMotion = 'movement commanded; not sensor-confirmed';
-  }
-  recordAwarenessEvent('robot_command', cmd);
 }
 function clearLog() { $('commandLogBox').innerHTML = ''; }
 </script>
