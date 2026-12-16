@@ -215,7 +215,7 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
         <label class="block font-semibold text-cyan-400">7. تعريف صانع جولو بالصورة</label>
         <p class="text-xs text-zinc-400">سجّل صورة واضحة لوجه جوفان ماركو، واسم النداء الذي سيرد به جولو.</p>
         <input id="creatorNameInput" type="text" value="صناعي" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white text-sm" dir="rtl">
-        <input id="creatorPhotoInput" type="file" accept="image/*" capture="environment" onchange="saveCreatorReference(event)" class="w-full text-xs text-zinc-300">
+        <input id="creatorPhotoInput" type="file" accept="image/*" capture="user" onchange="saveCreatorReference(event)" class="w-full text-xs text-zinc-300">
         <button onclick="clearCreatorReference()" class="w-full py-2 rounded-xl bg-zinc-800 text-xs text-zinc-300">مسح الصورة المرجعية</button>
         <button onclick="testCreatorRecognition()" class="w-full py-2 rounded-xl bg-cyan-700 text-white text-xs font-bold">اختبر الشخص أمام الكاميرا الآن</button>
         <div id="creatorReferenceStatus" class="text-[11px] text-cyan-300"></div>
@@ -2599,8 +2599,9 @@ async function ensureCamera() {
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('الكاميرا غير مدعومة'); return null; }
   const attempts = [
-    { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
-    { video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+    // الكاميرا الأمامية الأول (اللي في ناحية الشاشة)، ولو مش متاحة الخلفية
+    { video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+    { video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
     { video: true, audio: false }
   ];
   let lastError = null;
