@@ -203,6 +203,7 @@ body{background:#000000;color:#fff;font-family:'Cairo',sans-serif;overflow:hidde
         <label class="block font-semibold text-cyan-400">6. مشاهد العرض الذكي</label>
         <div class="grid grid-cols-2 gap-2 text-xs">
           <button id="alwaysLiveCameraBtn" onclick="toggleAlwaysLiveCamera()" class="py-2 rounded-lg bg-emerald-900/70 border border-emerald-700 text-emerald-200">📹 الكاميرا لايف دائمًا: تشغيل</button>
+          <button id="proactiveTalkBtn" onclick="toggleProactiveTalk()" class="py-2 rounded-lg bg-emerald-900/70 border border-emerald-700 text-emerald-200">💬 جولو يفتح كلام كل 5 دقايق: تشغيل</button>
           <button onclick="startPersonWelcome()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">تعرّف على شخص وادعوه</button>
           <button onclick="toggleLiveCamera()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">تشغيل فيديو الكاميرا</button>
           <button onclick="saveCameraMemory()" class="py-2 rounded-lg bg-zinc-900 border border-cyan-900 text-cyan-300">احفظ صورة ذكري العرض</button>
@@ -424,6 +425,10 @@ const state = {
   referenceCheckRunning: false,
   alwaysLiveCamera: localStorage.getItem('golo_always_live_camera') === 'true',
   cameraFacing: localStorage.getItem('golo_camera_facing') || 'user',   // 'user' = الأمامية، 'environment' = الخلفية
+  proactiveTalk: localStorage.getItem('golo_proactive_talk') !== 'false',   // جولو يفتح كلام لوحده (شغال من الأول)
+  proactiveTurn: 'vision',     // الدور الجاي: 'vision' (سؤال عن الصورة) أو 'history' (موضوع من الكلام اللي فات)
+  proactiveBusy: false,
+  lastProactiveTalkAt: 0,
   alarms: loadAlarms(),
   reminders: loadReminders(),
   reminderTimer: null,
@@ -474,9 +479,11 @@ window.addEventListener('DOMContentLoaded', () => {
   initSpeechRecognition();
   startSleepMonitor();
   startCameraAwareness();
+  startProactiveTalk();
   if (state.alwaysLiveCamera) enableLiveCameraPreview();
   updateCreatorReferenceStatus();
   updateAlwaysLiveCameraButton();
+  updateProactiveTalkButton();
   renderSavedMemories();
   renderAwarenessMemory();
   populateAlarmWheels();
@@ -2901,6 +2908,124 @@ async function analyzeMedicine() {
   } catch (e) {
     showVisionError(e);
   }
+}
+
+// ================= جولو يفتح كلام لوحده كل 5 دقايق =================
+// بعد 5 دقايق من غير كلام: مرة يصوّر ويسأل عن حاجة شايفها، ومرة يفتح موضوع من الكلام اللي فات.
+// السؤال بيتعامل زي الـ check-in: تقدر ترد عليه من غير ما تقول "جولو".
+const PROACTIVE_TALK_EVERY_MS = 5 * 60 * 1000;
+
+function startProactiveTalk() {
+  setInterval(() => {
+    const quietSince = Math.max(state.lastInteraction || 0, state.lastProactiveTalkAt || 0);
+    if (Date.now() - quietSince >= PROACTIVE_TALK_EVERY_MS) proactiveTalk();
+  }, 15 * 1000);
+}
+
+function toggleProactiveTalk() {
+  state.proactiveTalk = !state.proactiveTalk;
+  try { localStorage.setItem('golo_proactive_talk', state.proactiveTalk ? 'true' : 'false'); } catch (e) {}
+  state.lastProactiveTalkAt = Date.now();   // يبدأ العد من دلوقتي
+  updateProactiveTalkButton();
+  showToast(state.proactiveTalk ? 'جولو هيفتح كلام كل 5 دقايق' : 'جولو مش هيفتح كلام لوحده');
+}
+
+function updateProactiveTalkButton() {
+  const button = $('proactiveTalkBtn');
+  if (!button) return;
+  button.textContent = state.proactiveTalk
+    ? '💬 جولو يفتح كلام كل 5 دقايق: تشغيل'
+    : '💬 جولو يفتح كلام كل 5 دقايق: إيقاف';
+  button.className = state.proactiveTalk
+    ? 'py-2 rounded-lg bg-emerald-900/70 border border-emerald-700 text-emerald-200'
+    : 'py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300';
+}
+
+// فيه كلام قديم أو ذكريات يتكلم عنها؟
+function hasConversationHistory() {
+  return state.chatHistory.some(m => m.role === 'user') ||
+    (state.savedMemories || []).length > 0 ||
+    (state.awarenessEvents || []).some(e => e.type === 'conversation');
+}
+
+async function proactiveTalk() {
+  if (!state.proactiveTalk || state.proactiveBusy || !state.apiKey) return;
+  if (document.hidden || state.speaking || state.sleepyMode || state.angerLocked) return;
+  if (state.proactiveCheckInPending || state.waitingForName || state.expression === 'thinking') return;
+
+  state.proactiveBusy = true;
+  state.lastProactiveTalkAt = Date.now();
+  try {
+    // بالدور: صورة، وبعدين كلام قديم. لو واحد مش متاح نجرب التاني
+    const order = state.proactiveTurn === 'vision' ? ['vision', 'history'] : ['history', 'vision'];
+    for (const kind of order) {
+      if (kind === 'history' && !hasConversationHistory()) continue;
+      if (kind === 'vision' && state.cameraObscured) continue;
+      const question = kind === 'vision' ? await proactiveVisionQuestion() : await proactiveHistoryTopic();
+      if (!question) continue;
+      // في الوقت ده ممكن يكون حد كلمه أو جولو بدأ يتكلم: نسكت
+      if (state.speaking || state.sleepyMode || state.angerLocked || Date.now() - state.lastInteraction < 10000) return;
+
+      state.proactiveTurn = kind === 'vision' ? 'history' : 'vision';
+      state.proactiveCheckInPending = true;            // ترد عليه من غير "جولو"
+      state.lastProactiveCheckInAt = Date.now();
+      state.lastInteraction = Date.now();              // ده نشاط، فجولو ما ينامش
+      state.awakeUntil = Date.now() + 20000;
+      state.chatHistory.push({ role: 'assistant', content: question });
+      trimHistory(MAX_CHAT_HISTORY);
+      recordAwarenessEvent('conversation', 'Golo started a topic (' + kind + '): ' + question);
+      appendLog('PROACTIVE ' + kind.toUpperCase() + ': ' + question.slice(0, 60));
+      showExpr('happy');
+      speakReply(question);
+      return;
+    }
+  } catch (e) {
+    appendLog('PROACTIVE ERROR: ' + e.message);
+  } finally {
+    state.proactiveBusy = false;
+  }
+}
+
+// يصوّر ويسأل سؤال قصير عن حاجة معينة في الصورة
+async function proactiveVisionQuestion() {
+  const imageUrl = await captureCameraImage();
+  if (!imageUrl) return '';
+  const ar = state.lang === 'ar';
+  const reply = await callGroq([{
+    role: 'user',
+    content: [
+      { type: 'text', text: ar
+        ? 'أنت الروبوت جولو، وبتفتح كلام بنفسك مع الشخص اللي قدامك. اختار حاجة واحدة محددة ولطيفة في الصورة (حاجة، لون، مكان، نشاط) واسأل عنها سؤال واحد قصير بالعامية المصرية (أقل من 15 كلمة). ' +
+          'ما تعلقش على شكل حد أو جسمه أو جماله، وما تخمنش هو مين أو حاسس بإيه أو صحته عاملة إزاي. من غير رموز تعبيرية. ' +
+          'لو الصورة مضلمة أو مش باين فيها حاجة واضحة، رد بكلمة [SKIP] بس.'
+        : 'You are Golo the robot starting a conversation on your own. Pick ONE specific, friendly thing in the photo (an object, color, place or activity) and ask one short question about it (under 15 words). ' +
+          'Do not comment on anyone\'s looks or body, and do not guess identity, feelings or health. No emojis. If the photo is dark or shows nothing clear, reply only [SKIP].' },
+      { type: 'image_url', image_url: { url: imageUrl } }
+    ]
+  }], GROQ_VISION_MODEL);
+  if (!reply || /\[SKIP\]/i.test(reply)) return '';
+  saveVisionMemory('Golo asked about the scene: ' + reply);
+  return reply.trim();
+}
+
+// يفتح موضوع من الكلام اللي فات أو من الذكريات المحفوظة
+async function proactiveHistoryTopic() {
+  const ar = state.lang === 'ar';
+  const recent = state.chatHistory.slice(-8).map(m => `${m.role === 'user' ? 'User' : 'Golo'}: ${typeof m.content === 'string' ? m.content : ''}`).join('\n');
+  const reply = await callGroq([
+    { role: 'system', content:
+      `You are Golo (جولو), a friendly robot made by Jovan Marko (جوفان ماركو). You are starting a conversation on your own.
+Look at the earlier conversation and saved memories below. Pick ONE topic the user talked about before, and either ask a short follow-up question about it or share one interesting related fact and then ask a short question.
+Reply in ${ar ? 'Egyptian colloquial Arabic' : 'English'}, one or two short sentences, no emojis, no markdown.
+Do not repeat a question you already asked. Do not mention movement. If there is no meaningful earlier topic, reply only [SKIP].
+Recent conversation:
+${recent || '(none)'}
+App memory and recent events:
+${getAgentContext()}` },
+    { role: 'user', content: ar ? 'افتح موضوع من كلامنا اللي فات.' : 'Bring up a topic from our earlier conversation.' }
+  ]);
+  if (!reply || /\[SKIP\]/i.test(reply)) return '';
+  return reply.replace(/\[(CMD|SERVO|CHECKIN)[^\]]*\]/g, '').trim();
 }
 
 // ================= "شوف ايدي فين" =================
